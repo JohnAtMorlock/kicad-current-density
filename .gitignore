@@ -14,4 +14,4 @@ fp-info-cache
 real_boards/
 *.AppImage
 *.log
-screenshots/
+/screenshots/
