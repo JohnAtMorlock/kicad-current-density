@@ -46,6 +46,22 @@ Version 1.1.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
 [GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.1.0).
 
+**If the repository does not appear after you add it.** *Manage… → +* fetches the URL at once. If that fetch is cancelled
+or fails, KiCad may close the dialog without adding the repository and without a clear error. Try adding the same URL
+again. If it still does not appear, quit KiCad and add the entry to `pcm.repositories` in KiCad's `kicad.json` (KiCad 10:
+`~/.config/kicad/10.0/kicad.json` on Linux, `Documents/KiCad/10.0/kicad.json` under your user folder on Windows and macOS),
+then restart KiCad:
+
+```json
+{
+  "name": "KiCad Current Density",
+  "url": "https://raw.githubusercontent.com/JohnAtMorlock/kicad-current-density/main/pcm/repository.json"
+}
+```
+
+Put that object in the `pcm.repositories` array next to the official repository. This is the same list the Manage
+Repositories dialog writes (it is `kicad.json`, not `kicad_common.json`).
+
 ### Option B: drop-in folder
 Download `kicad-current-density-dropin-1.1.0.zip` from the release and unzip it into KiCad's scripting plugins folder, then
 *Tools → External Plugins → Refresh Plugins*:
@@ -83,7 +99,7 @@ That package is therefore not the zero-step option; it is built and schema-valid
 | Release asset | Runtime | KiCad | Status |
 |---|---|---|---|
 | `kicad-current-density-pcm-1.1.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
-| `kicad-current-density-dropin-1.1.0.zip` | both entries in one folder | 9 / 10 | drop-in tested in 9.0.2 and 10.0.8 |
+| `kicad-current-density-dropin-1.1.0.zip` | both entries in one folder | 9 / 10 | 1.1.0 drop-in tested in 10.0.8; 9.0.2 was tested with earlier releases |
 | `kicad-current-density-ipc-pcm-1.1.0.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
 
 Package metadata is validated against the official PCM schema (`packaging/`); `pcm/` holds the repository files that
