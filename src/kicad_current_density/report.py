@@ -75,6 +75,44 @@ def color_limits(arr: np.ndarray, log: bool, q: str):
     return lo, float(v.max()) if v.max() > lo else lo + 1e-12
 
 
+
+def copper_view_limits(grid, coverage, min_coverage: float = 0.02, margin: float = 0.08,
+                       min_margin_mm: float = 0.5):
+    """Matplotlib (x0, x1, y_bottom, y_top) tight to copper, with a small margin.
+
+    KiCad y grows downward, so y_bottom > y_top, matching Grid.extent. `coverage` is a
+    dict of arrays or a single array. Falls back to the full grid if no copper is found.
+    """
+    if isinstance(coverage, dict):
+        mask = None
+        for a in coverage.values():
+            m = np.asarray(a) >= min_coverage
+            mask = m if mask is None else (mask | m)
+    else:
+        mask = np.asarray(coverage) >= min_coverage
+    if mask is None or not mask.any():
+        return grid.extent
+    rows, cols = np.where(mask)
+    h = grid.h
+    x0 = grid.x0 + cols.min() * h
+    x1 = grid.x0 + (cols.max() + 1) * h
+    y0 = grid.y0 + rows.min() * h
+    y1 = grid.y0 + (rows.max() + 1) * h
+    mx = max((x1 - x0) * margin, min_margin_mm)
+    my = max((y1 - y0) * margin, min_margin_mm)
+    return (x0 - mx, x1 + mx, y1 + my, y0 - my)
+
+
+def sync_colorbar(ax, cax):
+    """Keep the colour bar the same height as the map after equal-aspect box adjustment."""
+    if cax is None or not cax.get_visible():
+        return
+    ax.apply_aspect()
+    p = ax.get_position()
+    cp = cax.get_position()
+    cax.set_position([cp.x0, p.y0, cp.width, p.height])
+
+
 def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="dark", contacts=(), probes=(),
              ghost=True, arrows=False, vias=True, cax=None, fig=None, fontsize=8, vlim=None, rulers=True,
              interpolation="nearest"):
@@ -138,8 +176,9 @@ def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="da
         ax.plot([p["x"]], [p["y"]], marker="+", ms=8, mew=1.5, color=T["probe"], zorder=8)
         ax.annotate(f"P{k + 1}", (p["x"], p["y"]), xytext=(4, -10), textcoords="offset points", color=T["probe"],
                     fontsize=fontsize * 0.85, zorder=8)
-    ax.set_xlim(g.extent[0], g.extent[1]); ax.set_ylim(g.extent[2], g.extent[3])
-    ax.set_aspect("equal")
+    xl, xr, yb, yt = copper_view_limits(g, result.coverage, min_coverage=result.settings.min_coverage)
+    ax.set_xlim(xl, xr); ax.set_ylim(yb, yt)
+    ax.set_aspect("equal", adjustable="box")
     ax.tick_params(colors=T["fg"], labelsize=fontsize * 0.85)
     for s in ax.spines.values():
         s.set_color(T["grid"])
@@ -188,7 +227,9 @@ def metadata_lines(result, contacts=(), board_name="", layer=None, q=None) -> Li
     lines = [
         f"Board: {board_name}   Net(s): {', '.join(result.nets)}" + (f"   Layer shown: {layer}" if layer else ""),
         f"I = {t['current_a']:.3g} A   ΔV = {t['delta_v'] * 1e3:.3g} mV   R = {t['r_eff_ohm'] * 1e3:.4g} mΩ   "
-        f"P = {t['power_w'] * 1e3:.3g} mW   peak |J| = {t['j_peak_amm2']:.3g} A/mm²",
+        f"P = {t['power_w'] * 1e3:.3g} mW   disc-avg |J| ({t.get('j_disc_radius_mm', 0.5):g} mm) = "
+        f"{t.get('j_disc_amm2', t['j_peak_amm2']):.3g} A/mm²   99th-pct |J| = {t.get('j_p99_amm2', float('nan')):.3g} "
+        f"A/mm²   peak |J| = {t['j_peak_amm2']:.3g} A/mm² (mesh-dependent)",
         f"Copper: {th}",
         f"T = {st.temperature_c:g} °C  σ = {t['sigma_s_per_m']:.4g} S/m   via plating {st.plating_um:g} µm ({result.plating_source.split(' (')[0]})   "
         f"grid {result.grid.h:g} mm, {result.info['n_unknowns']:,} unknowns   KiCad Current Density v{__version__}",
@@ -205,9 +246,11 @@ def render_figure(result, layer, q="j", path=None, theme="light", palette=PALETT
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     T = THEMES[theme]
     g = result.grid
-    aspect = (g.ny * g.h) / (g.nx * g.h)
     if crop:                                  # (x0, x1, y0, y1) in mm: zoom into a window of the board
-        aspect = (crop[3] - crop[2]) / (crop[1] - crop[0])
+        aspect = abs(crop[3] - crop[2]) / max(abs(crop[1] - crop[0]), 1e-12)
+    else:
+        xl, xr, yb, yt = copper_view_limits(g, result.coverage, min_coverage=result.settings.min_coverage)
+        aspect = abs(yb - yt) / max(abs(xr - xl), 1e-12)
     w_in = width_mm / 25.4
     map_w = w_in * 0.78
     meta_h = 0.75 if metadata else 0.0
@@ -313,7 +356,14 @@ def write_report(result, path_base, contacts=(), board_name=""):
     L.append(f"Resistance  ΔV/I        {t['r_eff_ohm'] * 1e3:.5g} mΩ")
     L.append(f"Resistance  P/I²        {t['r_power_ohm'] * 1e3:.5g} mΩ")
     L.append(f"Power dissipated        {t['power_w'] * 1e3:.4g} mW (planes {t['power_planes_w'] * 1e3:.4g}, vias {t['power_vias_w'] * 1e3:.4g})")
-    L.append(f"Peak |J| (excl. contacts) {t['j_peak_amm2']:.4g} A/mm² at {t.get('j_peak_layer', '?')} "
+    h = result.grid.h
+    rdisc = t.get("j_disc_radius_mm", 0.5)
+    L.append(f"Disc-averaged |J| ({rdisc:g} mm radius, excl. contacts) {t.get('j_disc_amm2', float('nan')):.4g} A/mm² "
+             f"at {t.get('j_disc_layer', '?')} ({t.get('j_disc_x', 0):.2f}, {t.get('j_disc_y', 0):.2f}) mm   "
+             f"[warning metric; grid h={h:g} mm]")
+    L.append(f"99th-percentile |J| (excl. contacts) {t.get('j_p99_amm2', float('nan')):.4g} A/mm²   "
+             f"[grid h={h:g} mm]")
+    L.append(f"Peak |J| (excl. contacts, mesh-dependent) {t['j_peak_amm2']:.4g} A/mm² at {t.get('j_peak_layer', '?')} "
              f"({t.get('j_peak_x', 0):.2f}, {t.get('j_peak_y', 0):.2f}) mm")
     L.append(f"Peak current per width  {t['k_peak_amm']:.4g} A/mm")
     L.append("")

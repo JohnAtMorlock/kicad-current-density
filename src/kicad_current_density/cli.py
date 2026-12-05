@@ -18,7 +18,8 @@ from . import __version__
 def _settings(a):
     from .solver import Settings
     st = Settings(cell_mm=a.cell, temperature_c=a.temp, plating_um=a.plating, default_copper_um=a.copper_um,
-                  balance="normalize" if a.normalize else "error", solver=a.solver)
+                  balance="normalize" if a.normalize else "error", solver=a.solver,
+                  j_avg_disc_mm=a.j_avg_disc)
     if a.ignore_stackup:
         st.use_stackup_thickness = False
     return st
@@ -39,6 +40,8 @@ def main(argv=None):
         s.add_argument("--ignore-stackup", action="store_true")
         s.add_argument("--normalize", action="store_true")
         s.add_argument("--solver", default="auto")
+        s.add_argument("--j-avg-disc", type=float, default=0.5,
+                       help="radius in mm of the disc used to average |J| for warnings (default 0.5)")
         s.add_argument("--refill", action="store_true", help="refill zones before analysis")
         s.add_argument("--out", default=None)
         s.add_argument("--theme", default="light")

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+- **Warnings use a mesh-robust |J| metric.** The DANGER (30 A/mm²) and CAUTION (15 A/mm²) banner is based on the
+  maximum, over the solved copper, of |J| averaged over a disc of configurable radius (default 0.5 mm), not on the raw
+  peak. Sharp inner corners are singularities: on the CORNER test, raw peak |J| roughly doubles as the grid is refined
+  from 0.2 mm to 0.025 mm (88 → 177 A/mm², ratio 2.01) while the 0.5 mm disc average only moves 59.9 → 62.5 A/mm²
+  (ratio 1.04). On VIA25 at 4 A the raw peak of 31.45 A/mm² used to trip DANGER; the disc average is 23.22 A/mm²
+  (CAUTION only). The 99th-percentile |J| is reported with the disc average, and the grid size h is shown next to both
+  in the banner, the results panel and the data report. The raw peak remains in the report, labelled mesh-dependent.
+- **Viewer auto-zooms to the copper extents** (with a small margin) instead of the whole grid window, so a long thin
+  net such as VIA25 fills the map rather than a sliver of a square canvas. Exported figures use the same framing.
+- New tests: CORNER disc-average vs raw peak at h = 0.2, 0.1, 0.05 and 0.025 mm; VIA25 banner decision; copper view
+  limits. CLI flag `--j-avg-disc` and a "Warning disc" control in the viewer set the radius.
+
 ## 1.1.0 (2026-12-05)
 - **Install through the PCM with no manual steps on any OS.** numpy, scipy and matplotlib are no longer a manual pip step:
   on first use the plugin uses KiCad's own packages when they are all present, otherwise it downloads the matching wheels

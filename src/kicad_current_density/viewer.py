@@ -173,6 +173,12 @@ class ViewerFrame(wx.Frame):
         _style(self.res, FIELD)
         self.res.SetSelection(0)
         g.Add(self.res); g.Add((1, 1))
+        g.Add(self._label(P, "Warning disc"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.j_disc = self._spin(P, self.st.j_avg_disc_mm, 0.05, 20, 2, 0.1)
+        h_disc = wx.BoxSizer(wx.HORIZONTAL)
+        h_disc.Add(self.j_disc)
+        h_disc.Add(self._label(P, " mm radius"), 0, wx.ALIGN_CENTER_VERTICAL)
+        g.Add(h_disc); g.Add((1, 1))
         L.Add(g, 0, wx.ALL, 3)
         self.use_stackup = wx.CheckBox(P, label="Use board stackup thickness when present")
         self.use_stackup.SetValue(self.st.use_stackup_thickness)
@@ -476,8 +482,9 @@ class ViewerFrame(wx.Frame):
                                                            fc=T["bg"], ec=T["fg"], lw=0.4))
             report.draw_map  # noqa
             self._draw_contacts(ax, layer, T)
-            ax.set_xlim(grid.extent[0], grid.extent[1]); ax.set_ylim(grid.extent[2], grid.extent[3])
-            ax.set_aspect("equal")
+            xl, xr, yb, yt = report.copper_view_limits(grid, cov)
+            ax.set_xlim(xl, xr); ax.set_ylim(yb, yt)
+            ax.set_aspect("equal", adjustable="box")
             ax.tick_params(colors=T["fg"], labelsize=8)
             for s in ax.spines.values(): s.set_color(T["grid"])
             ax.set_xlabel("x [mm]", color=T["fg"]); ax.set_ylabel("y [mm]", color=T["fg"])
@@ -492,7 +499,10 @@ class ViewerFrame(wx.Frame):
         if old:
             ax.set_xlim(*old[0]); ax.set_ylim(*old[1])
         self._view_key = self._cur_view_key()
-        self.canvas.draw_idle()
+        self.canvas.draw()
+        if cax.get_visible():
+            report.sync_colorbar(ax, cax)
+            self.canvas.draw_idle()
 
     def _cur_view_key(self):
         return (tuple(self._checked_nets()), self.result is not None)
@@ -693,6 +703,7 @@ class ViewerFrame(wx.Frame):
         st.temperature_c = float(self.temp.GetValue())
         st.plating_um = float(self.plating.GetValue())
         st.use_stackup_thickness = self.use_stackup.GetValue()
+        st.j_avg_disc_mm = float(self.j_disc.GetValue())
         r = RESOLUTIONS[self.res.GetSelection()]
         if r == "Auto":
             nets = self._checked_nets()
@@ -743,11 +754,16 @@ class ViewerFrame(wx.Frame):
         t = res.totals; i = res.info
         self.status_lbl.SetLabel(f"Solved {i['n_unknowns']:,} unknowns at {res.grid.h} mm in {i['t_total_s']:.1f} s ({i['method']})")
         self.status_lbl.SetForegroundColour(OK_G)
+        rdisc = t.get("j_disc_radius_mm", res.settings.j_avg_disc_mm)
+        h = res.grid.h
         lines = [f"Total current   {t['current_a']:.4g} A",
                  f"Total ΔV        {t['delta_v'] * 1e3:.4g} mV",
                  f"Total R (ΔV/I)  {t['r_eff_ohm'] * 1e3:.4g} mΩ",
                  f"Total power     {t['power_w'] * 1e3:.4g} mW",
-                 f"Peak |J|        {t['j_peak_amm2']:.4g} A/mm²  ({t.get('j_peak_layer', '')})",
+                 f"Disc-avg |J|    {t.get('j_disc_amm2', float('nan')):.4g} A/mm²  "
+                 f"({rdisc:g} mm radius, {t.get('j_disc_layer', '')})  h={h:g} mm",
+                 f"99th-pct |J|    {t.get('j_p99_amm2', float('nan')):.4g} A/mm²  h={h:g} mm",
+                 f"Peak |J|        {t['j_peak_amm2']:.4g} A/mm²  ({t.get('j_peak_layer', '')}, mesh-dependent)",
                  f"Peak K          {t['k_peak_amm']:.4g} A/mm",
                  "Contacts:"] + [f"  {c.name:<16}{c.current:+8.3g} A {c.voltage * 1e3:9.4g} mV" for c in res.contacts]
         if res.vias:

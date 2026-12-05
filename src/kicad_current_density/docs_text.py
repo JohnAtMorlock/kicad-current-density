@@ -44,8 +44,11 @@ CONDUCTIVITY
 OUTPUTS
 • Voltage drop map (mV above the lowest point), |J| in A/mm² (= sheet current / t), current per width
   in A/mm, power density, per-via currents, contact voltages, total R (ΔV/I and P/I²), total power,
-  hotspots. Peak |J| excludes the cells under/adjacent to ideal contacts (their edges are singular).
-• Warnings: peak |J| > 15 A/mm² caution, > 30 A/mm² danger.
+  hotspots. Peak |J| excludes the cells under/adjacent to ideal contacts (their edges are singular)
+  and is labelled mesh-dependent: at a sharp inner corner it grows as the grid is refined.
+• Warnings: disc-averaged |J| (default 0.5 mm radius, configurable) > 15 A/mm² caution, > 30 A/mm²
+  danger. The banner also shows the 99th-percentile |J| and the grid size h. Raw peak |J| remains in
+  the report but does not trip the warning, because it is not mesh-robust.
 
 ASSUMPTIONS & LIMITS
 • DC only: no skin/proximity effect, no inductance. No electro-thermal coupling (uniform temperature).

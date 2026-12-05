@@ -63,6 +63,7 @@ class Settings:
     max_cells: int = 4_000_000       # per solve, all layers (safety)
     margin_mm: Optional[float] = None
     j_floor_coverage: float = 0.25   # J = K / (t * max(f, this))
+    j_avg_disc_mm: float = 0.5       # radius of the disc used to average |J| for warnings
 
     def to_dict(self):
         return asdict(self)
@@ -538,8 +539,13 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
     vsrc = max(cr.voltage for cr in cres if cr.current > 0)
     vsnk = min(cr.voltage for cr in cres if cr.current < 0)
     dV_total = vsrc - vsnk
-    # peak J excluding cells under contacts (current crowding at an ideal contact edge is a model artefact)
+    # peak |J| excluding cells under contacts (current crowding at an ideal contact edge is a model artefact).
+    # The DANGER/CAUTION banner uses a mesh-robust disc average of |J|, not the raw peak (a singularity at
+    # sharp inner corners). The 99th-percentile |J| is reported alongside; raw peak stays in the report.
     jpk = 0.0; jpk_all = 0.0; jpk_loc = None
+    jdisc = 0.0; jdisc_loc = None
+    p99_parts = []
+    r_disc = float(st.j_avg_disc_mm)
     for li, ln in enumerate(layers):
         J = jmap[ln]
         if not np.isfinite(J).any():
@@ -560,6 +566,16 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
                 jpk = mx
                 jj, ii = np.unravel_index(np.nanargmax(Jx), Jx.shape)
                 jpk_loc = (ln, float(xs_c[ii]), float(ys_c[jj]))
+            w = np.where(np.isfinite(Jx), cov[ln], 0.0)
+            avg = _disc_average(Jx, w, h, r_disc)
+            if np.isfinite(avg).any():
+                mxd = float(np.nanmax(avg))
+                if mxd > jdisc:
+                    jdisc = mxd
+                    jj, ii = np.unravel_index(np.nanargmax(avg), avg.shape)
+                    jdisc_loc = (ln, float(xs_c[ii]), float(ys_c[jj]))
+            p99_parts.append(Jx[np.isfinite(Jx)])
+    j_p99 = float(np.percentile(np.concatenate(p99_parts), 99)) if p99_parts else 0.0
     hotspots = _hotspots(jmap, grid, layers, contact_cells)
     totals = {
         "current_a": total_in,
@@ -572,17 +588,31 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
         "power_vias_w": P_vias,
         "j_peak_amm2": jpk,
         "j_peak_incl_contacts_amm2": jpk_all,
+        "j_disc_amm2": jdisc,
+        "j_disc_radius_mm": r_disc,
+        "j_p99_amm2": j_p99,
         "k_peak_amm": float(max(np.nanmax(k) for k in kmap.values() if np.isfinite(k).any())),
         "sigma_s_per_m": sigma,
         "rho_ohm_m": 1.0 / sigma,
     }
     if jpk_loc:
         totals["j_peak_layer"] = jpk_loc[0]; totals["j_peak_x"] = jpk_loc[1]; totals["j_peak_y"] = jpk_loc[2]
-    if jpk > physics.J_DANGER_A_MM2:
-        warnings.append(f"DANGER: peak |J| {jpk:.1f} A/mm^2 > {physics.J_DANGER_A_MM2:.0f} A/mm^2. Estimated current "
-                        f"density is very high for this copper thickness. Risk of excessive heating.")
-    elif jpk > physics.J_CAUTION_A_MM2:
-        warnings.append(f"CAUTION: peak |J| {jpk:.1f} A/mm^2 > {physics.J_CAUTION_A_MM2:.0f} A/mm^2")
+    if jdisc_loc:
+        totals["j_disc_layer"] = jdisc_loc[0]; totals["j_disc_x"] = jdisc_loc[1]; totals["j_disc_y"] = jdisc_loc[2]
+    j_warn = jdisc
+    h_txt = f"grid h={h:g} mm"
+    p99_txt = f"99th-percentile |J| {j_p99:.1f} A/mm^2"
+    if j_warn > physics.J_DANGER_A_MM2:
+        warnings.append(
+            f"DANGER: disc-averaged |J| ({r_disc:g} mm radius) {j_warn:.1f} A/mm^2 > {physics.J_DANGER_A_MM2:.0f} A/mm^2 "
+            f"({h_txt}; {p99_txt}). Estimated current density is very high for this copper thickness. "
+            f"Risk of excessive heating. Raw peak |J| {jpk:.1f} A/mm^2 is mesh-dependent."
+        )
+    elif j_warn > physics.J_CAUTION_A_MM2:
+        warnings.append(
+            f"CAUTION: disc-averaged |J| ({r_disc:g} mm radius) {j_warn:.1f} A/mm^2 > {physics.J_CAUTION_A_MM2:.0f} A/mm^2 "
+            f"({h_txt}; {p99_txt}). Raw peak |J| {jpk:.1f} A/mm^2 is mesh-dependent."
+        )
     Vk = np.nan_to_num(np.where(keep, V, 0.0))
     P_quad = float(Vk @ (Lap @ Vk))
     cu_area = sum(float(np.nansum(cov[ln][idx[ln] >= 0])) * h * h for ln in layers)
@@ -600,6 +630,33 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
                   jx=jxm, jy=jym, p_wmm2=pmap, contacts=cres, vias=vres, totals=totals, hotspots=hotspots,
                   warnings=warnings, info=info, settings=st, nets=list(nets),
                   thickness_source=tsrc, plating_source=plating_source(st), board_meta=dict(board.meta))
+
+
+
+def _disc_kernel(h: float, radius_mm: float) -> np.ndarray:
+    """Boolean disc of the given radius, in grid cells (cell centres)."""
+    r = max(float(radius_mm), 0.0) / max(float(h), 1e-30)
+    n = int(math.floor(r + 1e-12))
+    yy, xx = np.ogrid[-n:n + 1, -n:n + 1]
+    return (xx * xx + yy * yy <= r * r + 1e-12).astype(np.float64)
+
+
+def _disc_average(J: np.ndarray, weight: np.ndarray, h: float, radius_mm: float) -> np.ndarray:
+    """Coverage-weighted average of |J| over a disc of radius `radius_mm`, in mm.
+
+    Cells with zero weight (no copper, or excluded) do not contribute to the
+    average. The result is NaN where the centre cell itself has zero weight.
+    """
+    from scipy.signal import fftconvolve
+    w = np.where(np.isfinite(J), np.maximum(weight, 0.0), 0.0)
+    kern = _disc_kernel(h, radius_mm)
+    num = fftconvolve(np.nan_to_num(J, nan=0.0) * w, kern, mode="same")
+    den = fftconvolve(w, kern, mode="same")
+    avg = np.full(J.shape, np.nan, dtype=float)
+    ok = den > 1e-15
+    avg[ok] = num[ok] / den[ok]
+    avg[w <= 0] = np.nan
+    return avg
 
 
 def _hotspots(jmap, grid, layers, contact_cells, k=6, sep_mm=1.5):

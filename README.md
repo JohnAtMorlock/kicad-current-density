@@ -24,9 +24,12 @@ Version 1.1.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
   *Match totals* balances the currents; a clear error is shown when there is no conductive path.
 - **2.5-D finite-volume solver** (SciPy sparse, direct or AMG-CG). A 4-layer board with 600 k unknowns solves in about 10 s.
 - **Outputs:** voltage drop (mV), current density |J| (A/mm²), current per width, power density, per-via currents, contact
-  voltages, total R, ΔV, power and hotspots. Warnings above 15 A/mm² (caution) and 30 A/mm² (danger).
-- **Viewer:** per-layer maps, four palettes plus viridis, linear/log scale, colour bar always shown, hover readout in mm
-  and mil, pinned probes, flow arrows, built-in help and documentation panel.
+  voltages, total R, ΔV, power and hotspots. Warnings above 15 A/mm² (caution) and 30 A/mm² (danger) use the maximum
+  disc-averaged |J| (default 0.5 mm radius, configurable), not the raw peak; the 99th-percentile |J| and the grid size h
+  are shown beside those numbers. Raw peak |J| is still reported and is labelled mesh-dependent.
+- **Viewer:** per-layer maps auto-zoomed to the copper extents with a small margin, four palettes plus viridis,
+  linear/log scale, colour bar always shown, hover readout in mm and mil, pinned probes, flow arrows, built-in help and
+  documentation panel.
 - **Exports:** PNG (dark or light print style with rulers, scale bar and metadata), grid CSV, data report, probe report.
 - **Overlay in KiCad:** isolines with mV labels, outlines of |J| ≥ 15 A/mm² and via-current labels on `User.9`
   (group `KCD_overlay`, removable with one click).
@@ -249,7 +252,10 @@ segments from pad edge to via centre. Plugin: 0.025–0.1 mm grids (see table), 
 | VIA25 | 4 | 25 | 0.160 | 0.220 | 1.38 | 1.274 / 1.274 | 0.41 / 0.41 | 7.871 / -3.8 % |
 | VIA4B | 4 | 4 | 1.000 | 1.181 | 1.18 | 0.184 / 0.184 | 0.37 / 0.37 | 13.202 / -0.4 % |
 
-Peak J is the plugin's headline value (pad-edge cells excluded). "Nominal" is I/(w·t) of the narrowest straight section.
+The table's "peak J" column is the raw cell maximum (pad-edge cells excluded). That value is **mesh-dependent** at
+sharp inner corners and is no longer what trips the CAUTION/DANGER banner. The banner uses the maximum of |J|
+averaged over a disc of radius 0.5 mm (configurable), and the report also lists the 99th-percentile |J|, both with
+the grid size h. "Nominal" is I/(w·t) of the narrowest straight section.
 For the via tests it is the J in the 5 mm trace. The barrel R rows agree by construction (same formula); the independent
 check there is the total R. The *refined* hand value for the via tests replaces "all current enters at the via centre"
 by uniform pick-up over the array width a (F and B each shorten by a/3 per two ends).
@@ -261,8 +267,11 @@ by uniform pick-up over the array width a (F and B each shorten by a/3 per two e
   (206 / 253 / 221 / 276 A/mm² at 0.2 / 0.1 / 0.05 / 0.025 mm): a sharp re-entrant corner is a singularity, so use a
   fillet and read the value as "at least 1.3×". R itself is stable (12.14 / 12.40 / 12.41 / 12.39 mΩ).
 - **STEP (+1.5 %, peak 1.6×)** and **CORNER (+0.3 %, peak 2.6×):** R is close to the squares count (corner rule works), but
-  the inner corner is a singularity again: CORNER peak J grows 88 → 111 → 141 → 177 A/mm² as h goes 0.2 → 0.025 mm, STEP
+  the inner corner is a singularity again: CORNER raw peak J grows 88.1 → 111.4 → 140.7 → 177.3 A/mm² as h goes 0.2 → 0.025 mm, STEP
   93 → 109 → 136 → 171. The resistance barely moves (CORNER 9.382 → 9.330 mΩ). Crowding raises the *local* heating, not the ΔV.
+  The disc-averaged |J| (0.5 mm radius) on CORNER is 59.9 → 61.2 → 62.1 → 62.5 A/mm² over the same grids (max/min = 1.04,
+  against 2.01 for the raw peak); the 99th-percentile |J| sits at 50.1–50.2 A/mm². The banner keys on the disc average,
+  so it stays DANGER at every h rather than changing with the mesh. The 99th percentile and h are printed beside it.
 - **VIA1 (+3.4 %):** all 4 A funnel from the 5 mm trace into one 0.6 mm pad on each layer at each end. The barrels take
   10.2 of the 43.8 mV (both ends), and the barrel itself runs at 185 A/mm². Peak J in copper is 3.3× the trace J around the pad.
 - **VIA4 (−1.5 %, −0.3 % refined):** four vias share 1 A each (symmetric); via drop 2.55 mV.
@@ -272,6 +281,9 @@ by uniform pick-up over the array width a (F and B each shorten by a/3 per two e
   1 → 4 → 25 vias because the 5 mm traces dominate; the barrel drop falls 10.2 → 2.55 → 0.41 mV. The residual −3.8 % is
   not separated further (pad and trace-end effects); across 0.1 / 0.05 / 0.025 mm grids R moves only 7.606 / 7.571 / 7.540 mΩ,
   so it is physics of the model, not mesh error.
+  At the published 0.05 mm grid the raw peak is 31.45 A/mm², which used to trip the DANGER banner (threshold 30).
+  The 0.5 mm disc average is 23.22 A/mm² and the 99th percentile is 23.10 A/mm², so the banner is now CAUTION only;
+  23 A/mm² is the nominal J in the 5 mm, 1 oz trace.
 - **VIA4B (−1.6 %, −0.4 % refined):** the blind barrel is only 0.184 mΩ, but the 0.5 oz In1 track is twice the sheet
   resistance of the outer layers, so In1 carries 46 A/mm² nominal and 90 A/mm² at the via edge (max/ideal via current 1.18).
 
