@@ -1,0 +1,44 @@
+name: tests
+
+# The solver tests on Windows, macOS and Linux, with numpy/scipy/matplotlib provided the same way the plugin provides
+# them inside KiCad: `kicad_current_density.deps` downloads PyPI wheels (SHA-256 checked) into a private folder.
+# Nothing else is pip-installed except pytest. KiCad itself is not installed here, so pcbnew/GUI tests are skipped.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        python: ["3.11", "3.12"]
+        include:
+          - os: macos-latest
+            python: "3.9"     # macOS KiCad 8 bundles Python 3.9
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Only pytest from pip (no numpy/scipy/matplotlib)
+        run: python -m pip install pytest
+      - name: First-run setup, as the plugin does it
+        shell: bash
+        env:
+          PYTHONPATH: src
+        run: |
+          python -c "import importlib.util as u, sys; sys.exit(any(u.find_spec(m) for m in ('numpy','scipy','matplotlib')))"
+          python -m kicad_current_density.deps --plan
+          python -m kicad_current_density.deps --install "$RUNNER_TEMP/kcd-deps"
+      - name: Tests
+        shell: bash
+        env:
+          KCD_DEPS_DIR: ${{ runner.temp }}/kcd-deps
+          KCD_NETWORK_TESTS: "1"
+          MPLBACKEND: Agg
+        run: python -m pytest -q tests

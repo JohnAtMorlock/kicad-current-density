@@ -27,24 +27,40 @@ class SwigHooks:
         return remove_overlay(self.board)
 
 
-def _missing_deps():
-    miss = []
-    for m in ("numpy", "scipy", "matplotlib"):
-        try:
-            __import__(m)
-        except Exception:
-            miss.append(m)
-    return miss
+def _ensure_deps(parent=None) -> bool:
+    """numpy/scipy/matplotlib: use KiCad's Python if it has them, else the plugin's private folder, else fetch them
+    once from PyPI (SHA-256 checked) with a progress dialog. No user action is needed."""
+    from . import deps
+    if not deps.missing() or (deps.activate() and not deps.missing()):
+        return True
+    dlg = wx.ProgressDialog("KiCad Current Density – first-run setup",
+                            "Fetching numpy, scipy and matplotlib for KiCad's Python (one time, about 80 MB)…",
+                            maximum=1000, parent=parent,
+                            style=wx.PD_APP_MODAL | wx.PD_CAN_ABORT | wx.PD_ELAPSED_TIME | wx.PD_AUTO_HIDE)
+
+    def progress(msg, frac):
+        cont, _skip = dlg.Update(max(0, min(999, int(frac * 1000))), msg)
+        return cont
+
+    try:
+        ok = deps.ensure(progress=progress)
+    except Exception as ex:   # network, TLS, no wheel for this Python...
+        dlg.Destroy()
+        wx.MessageBox("KiCad Current Density could not set up its Python packages automatically:\n\n"
+                      f"{ex}\n\nCheck the internet connection and try again. Packages go to\n{deps.deps_dir()}\n"
+                      "(see the README, 'Troubleshooting the first-run setup').",
+                      "KiCad Current Density – setup failed", wx.ICON_WARNING)
+        return False
+    dlg.Destroy()
+    if not ok:
+        wx.MessageBox("Setup finished but these packages still do not import: " + ", ".join(deps.missing()),
+                      "KiCad Current Density – setup failed", wx.ICON_WARNING)
+    return ok
 
 
 def launch(board=None, parent=None):
     board = board or pcbnew.GetBoard()
-    miss = _missing_deps()
-    if miss:
-        wx.MessageBox("KiCad Current Density needs the Python packages: " + ", ".join(miss) +
-                      "\n\nInstall them for KiCad's Python, e.g.\n  Linux (distro KiCad): sudo apt install python3-scipy python3-matplotlib"
-                      "\n  Windows/macOS: open the KiCad command prompt and run\n    python -m pip install numpy scipy matplotlib",
-                      "KiCad Current Density – missing packages", wx.ICON_WARNING)
+    if not _ensure_deps(parent):
         return None
     from .viewer import ViewerFrame
     from .solver import Settings
