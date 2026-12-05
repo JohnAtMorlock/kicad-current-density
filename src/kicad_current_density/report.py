@@ -183,14 +183,14 @@ def scale_bar(ax, result, theme="light", fontsize=8):
 def metadata_lines(result, contacts=(), board_name="", layer=None, q=None) -> List[str]:
     t = result.totals
     st = result.settings
-    th = ", ".join(f"{ln} {result.thickness_mm[ln] * 1e3:.0f} µm ({physics.um_to_oz(result.thickness_mm[ln] * 1e3):.2f} oz)"
-                   for ln in result.layers)
+    th = ", ".join(f"{ln} {result.thickness_mm[ln] * 1e3:.4g} µm ({physics.um_to_oz(result.thickness_mm[ln] * 1e3):.2f} oz, "
+                   f"{result.thickness_source.get(ln, 'stackup')})" for ln in result.layers)
     lines = [
         f"Board: {board_name}   Net(s): {', '.join(result.nets)}" + (f"   Layer shown: {layer}" if layer else ""),
         f"I = {t['current_a']:.3g} A   ΔV = {t['delta_v'] * 1e3:.3g} mV   R = {t['r_eff_ohm'] * 1e3:.4g} mΩ   "
         f"P = {t['power_w'] * 1e3:.3g} mW   peak |J| = {t['j_peak_amm2']:.3g} A/mm²",
         f"Copper: {th}",
-        f"T = {st.temperature_c:g} °C  σ = {t['sigma_s_per_m']:.4g} S/m   via plating {st.plating_um:g} µm   "
+        f"T = {st.temperature_c:g} °C  σ = {t['sigma_s_per_m']:.4g} S/m   via plating {st.plating_um:g} µm ({result.plating_source.split(' (')[0]})   "
         f"grid {result.grid.h:g} mm, {result.info['n_unknowns']:,} unknowns   KiCad Current Density v{__version__}",
     ]
     return lines
@@ -273,11 +273,14 @@ def report_dict(result, contacts=(), board_name="") -> dict:
         "generated": _dt.datetime.now().isoformat(timespec="seconds"),
         "board": board_name, "nets": result.nets, "layers": result.layers,
         "thickness_um": {k: v * 1e3 for k, v in result.thickness_mm.items()},
+        "thickness_source": result.thickness_source,
+        "plating": {"um": result.settings.plating_um, "source": result.plating_source},
+        "via_definitions": json.loads(result.board_meta["via_defs"]) if result.board_meta.get("via_defs") else None,
         "settings": result.settings.to_dict(),
         "totals": t,
         "contacts": [{"name": c.name, "current_a": c.current, "voltage_mv": c.voltage * 1e3, "layers": c.layers,
                       "cells": c.n_cells} for c in result.contacts],
-        "vias": [{"x": v.x, "y": v.y, "kind": v.kind, "ref": v.ref, "drill_mm": v.drill, "layers": v.layers,
+        "vias": [{"x": v.x, "y": v.y, "kind": v.kind, "ref": v.ref, "drill_mm": v.drill, "pad_diameter_mm": v.pad_diameter, "layers": v.layers,
                   "current_a": v.current, "r_barrel_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3}
                  for v in result.vias if v.current > 1e-6][:200],
         "hotspots": result.hotspots,
@@ -296,6 +299,14 @@ def write_report(result, path_base, contacts=(), board_name=""):
     L.append(f"KiCad Current Density – data report ({d['generated']})")
     L.append(f"Board: {board_name}")
     L.append(f"Net(s): {', '.join(result.nets)}   Layers: {', '.join(result.layers)}")
+    L.append("Copper thickness per layer:")
+    for ln in result.layers:
+        L.append(f"  {ln:<8} {result.thickness_mm[ln] * 1e3:8.4g} µm ({physics.um_to_oz(result.thickness_mm[ln] * 1e3):.2f} oz)  "
+                 f"source: {result.thickness_source.get(ln, 'stackup')}")
+    L.append(f"Via plating: {result.settings.plating_um:g} µm  source: {result.plating_source}")
+    from . import projectinfo
+    vd = result.board_meta.get("via_defs")
+    L.extend(projectinfo.describe(json.loads(vd) if vd else None, result.vias))
     L.append("")
     L.append(f"Total current           {t['current_a']:.4g} A")
     L.append(f"Voltage drop (src-snk)  {t['delta_v'] * 1e3:.4g} mV")
@@ -312,7 +323,7 @@ def write_report(result, path_base, contacts=(), board_name=""):
     L.append("")
     L.append("Top via currents:")
     for v in d["vias"][:15]:
-        L.append(f"  ({v['x']:7.2f},{v['y']:7.2f}) {v['kind']:<7} {v['ref']:<8} drill {v['drill_mm']:.2f} mm  "
+        L.append(f"  ({v['x']:7.2f},{v['y']:7.2f}) {v['kind']:<7} {v['ref']:<8} pad {v['pad_diameter_mm']:.2f} / drill {v['drill_mm']:.2f} mm {v['layers'][0]}-{v['layers'][-1]}  "
                  f"I = {v['current_a']:.3g} A  R = {v['r_barrel_mohm']:.3g} mΩ  P = {v['power_mw']:.3g} mW")
     L.append("")
     L.append("Hotspots (|J|):")

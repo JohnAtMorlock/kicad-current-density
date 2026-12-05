@@ -10,13 +10,16 @@ Pick two pads, set the current, press Solve, and the hot neck, the starved via o
 
 *The plugin window inside KiCad 10.0.8, solving the 5×5-via test on `examples/kcd_test_board`.*
 
-Version 1.0.1 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
+Version 1.0.2 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
 ## Features
 - **Copper as built:** track widths and arcs, the *filled* zone polygons (thermal reliefs, clearances, islands), pads,
   graphic copper, through / blind / buried / micro vias and plated holes.
-- **Stackup aware:** copper thickness and layer spacing come from the board's physical stackup (35 µm = 1 oz fallback;
-  oz and µm are editable).
+- **Stackup aware:** every copper layer's thickness and the layer spacing come from Board Setup > Physical Stackup (35 µm =
+  1 oz manual fallback only for a layer the stackup has no thickness for, with a visible warning naming the layer). The
+  viewer, the data reports and the PNG exports state each layer's value source.
+- **Vias from the board's own definitions:** each via's actual drill, pad diameter, type (through, blind, buried, micro)
+  and start/end layers; netclass and Board Setup via sizes are reported; plating is labelled *assumed* unless you set it.
 - **Sources and sinks:** select pads, footprints or vias in KiCad before launching, or click on copper in the viewer.
   *Match totals* balances the currents; a clear error is shown when there is no conductive path.
 - **2.5-D finite-volume solver** (SciPy sparse, direct or AMG-CG). A 4-layer board with 600 k unknowns solves in about 10 s.
@@ -41,10 +44,10 @@ Version 1.0.1 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 ![PCM](docs/screenshots/pcm_install_completed_kicad10.png)
 
 Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
-[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.0.1).
+[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.0.2).
 
 ### Option B: drop-in folder
-Download `kicad-current-density-dropin-1.0.1.zip` from the release and unzip it into KiCad's scripting plugins folder, then
+Download `kicad-current-density-dropin-1.0.2.zip` from the release and unzip it into KiCad's scripting plugins folder, then
 *Tools → External Plugins → Refresh Plugins*:
 - Linux: `~/.local/share/kicad/<9.0|10.0>/scripting/plugins/`
 - Windows: `%USERPROFILE%\Documents\KiCad\<ver>\scripting\plugins\`
@@ -64,9 +67,9 @@ The PCM does **not** install them for a SWIG plugin, and the plugin shows an ins
 ### Packages
 | Release asset | Runtime | KiCad | Status |
 |---|---|---|---|
-| `kicad-current-density-pcm-1.0.1.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
-| `kicad-current-density-dropin-1.0.1.zip` | both entries in one folder | 9 / 10 | drop-in tested in 9.0.2 and 10.0.8 |
-| `kicad-current-density-ipc-pcm-1.0.1.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
+| `kicad-current-density-pcm-1.0.2.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
+| `kicad-current-density-dropin-1.0.2.zip` | both entries in one folder | 9 / 10 | drop-in tested in 9.0.2 and 10.0.8 |
+| `kicad-current-density-ipc-pcm-1.0.2.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
 
 Package metadata is validated against the official PCM schema (`packaging/`); `pcm/` holds the repository files that
 `scripts/build_pcm_repository.py` generates (sha256, sizes and timestamps).
@@ -90,11 +93,54 @@ Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --
 ## Settings
 | Setting | Default | Notes |
 |---|---|---|
-| Copper thickness | stackup value, else 35 µm = 1 oz | oz ↔ µm at 35 µm/oz (editable); "use stackup" toggle |
+| Copper thickness | per layer from the stackup; manual 35 µm = 1 oz only where the stackup has none | oz ↔ µm at 35 µm/oz (editable); "use stackup" toggle; see below |
 | Temperature | 25 °C | −50…100 °C; σ(T) = σ0/(1+0.00393(T−20)), σ0 = 5.8×10⁷ S/m |
-| Via plating | 25 µm | barrel wall thickness; `filled` vias use a solid barrel |
+| Via plating | 25 µm, shown as *assumed* | barrel wall thickness (KiCad stores none); `filled` vias use a solid barrel |
 | Grid cell | Auto (≈3 M cells budget) | 0.05–0.5 mm; halve it to check convergence |
 | Contact mode | equipotential | `uniform` spreads current evenly over the contact area |
+
+## Copper thickness and via data: where each number comes from
+**Copper thickness (per layer).** The plugin reads the thickness of every copper layer from the board's physical
+stackup (Board Setup > Physical Stackup), so a 2-, 4- or 8-layer board with heavier outer copper and lighter inner copper
+(for example 70 / 17.5 / 35 / 70 µm) is solved with each layer's own value. Layers are matched by name, and renamed
+layers by their standard name. Layer spacing (the via barrel length) is the copper-centre-to-centre distance in that same
+stackup. Every output states the source of each layer's value:
+
+| Source label | Meaning |
+|---|---|
+| `stackup` | taken from the board stackup (the default) |
+| `manual (no stackup thickness)` | the stackup has no thickness for this layer (or the board has no stackup); the manual default is used and a **WARNING naming the layer** is shown in the viewer (red text under the copper settings and in the warning box), in the data report and in the JSON |
+| `manual (stackup ignored)` | you unticked "Use board stackup thickness when present" |
+| `manual (override)` | a per-layer override in the settings (API/CLI) |
+
+The viewer lists "F.Cu: 70 µm (2.00 oz) stackup" for every layer. The PNG export footer reads, for example,
+`Copper: F.Cu 70 µm (2.00 oz, stackup), In1.Cu 17.5 µm (0.50 oz, stackup), …   via plating 25 µm (assumed)`. The `.txt`
+and `.json` reports carry `thickness_source`, `plating` and the warnings. The SWIG adapter reads the stackup from the saved
+`.kicad_pcb` (KiCad 9 SWIG does not wrap `BOARD_STACKUP`) and warns when the board has unsaved changes; the IPC adapter
+reads the live stackup.
+
+**Vias.** Every via is solved with its own definition from the board: drill, pad diameter, type (through, blind, buried
+or micro, from the via type and its layer span) and start and end layers. The barrel is a chain of resistors, one per
+copper-to-copper step of the span, with R = L/(σπ(r_o² − r_i²)). Plated through-hole pads use their drill and layer set.
+Also read, for reporting: the netclass via and microvia sizes and the Board Setup pre-defined via sizes (from the
+`.kicad_pro` next to the board). The report states how many solved vias use a netclass or pre-defined size (the solver
+always uses the via's own size). **Plating thickness:** KiCad stores none (the board file only has `copper_finish` and an
+edge-plating flag), so the plugin uses a manual value, 25 µm by default, and labels it `assumed` in the viewer, the reports
+and the export metadata until you change it (then `manual entry`).
+
+**Tested** (`tests/test_stackup_vias.py`, boards generated with pcbnew scripting; each check runs the real plugin loader
+and solver):
+- 2-, 4-, 6- and 8-layer boards with odd stackups (inner weights different from outer): every layer's trace R equals
+  ρL/(wt) for that layer's own thickness, and the reported source is `stackup`
+- edit the stackup of the real test board: halving F.Cu from 35 to 17.5 µm doubles trace R, ΔV and power, and peak J
+- a layer without a thickness in the stackup, and a board without a stackup, fall back to the manual value with a warning
+  that names the layer and a `manual (no stackup thickness)` source; "stackup ignored" and per-layer overrides are labelled
+- vias of 0.2, 0.3 and 0.4 mm drill: reported drill and pad diameter match the board, barrel R follows the formula exactly,
+  and total R and ΔV change by the barrel difference (within funnelling effects)
+- plating 25 → 50 µm changes barrel R in the exact (r_o² − r_i²) ratio, and the label changes from `assumed` to `manual entry`
+- via type and span (through, blind F→In1, buried In1→In2, micro) are reported as the board defines them, with the barrel R
+  of that span only; changing a dielectric thickness in the stackup changes the barrel length and R proportionally
+- change the drill of the test board's own VIA1 vias (0.3 → 0.2 mm) and check the barrel R and ΔV follow
 
 ## How the solver works
 - Steady DC: **J = −σ∇V, ∇·J = 0**.
@@ -113,7 +159,7 @@ Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --
   - peak |J| leaves out cells at or next to ideal contacts, where the contact edge is singular
 - A full report lists everything, including hotspots.
 
-## Validation (`pytest tests/`: 34 tests, all pass)
+## Validation (`pytest tests/`: 50 tests, all pass)
 | Check | Result |
 |---|---|
 | 1 mm × 30 mm trace vs ρL/(wt) (13.060 mΩ) | +0.97 % @0.25 mm, +0.39 % @0.1, +0.19 % @0.05, +0.10 % @0.025 (first order); +8.8 % @0.4 mm (trace only 2.5 cells wide) |
@@ -221,14 +267,14 @@ Sample figures (light print style, 300 dpi):
 - **DC only:** no skin or proximity effect and no inductance. Uniform temperature, with no electro-thermal coupling (no
   iterative resistivity update yet).
 - **2.5-D:** current is uniform through the copper thickness. Vias are 1-D resistors, so there is no current crowding
-  inside barrels or at the barrel-to-pad junction, which is resolved only at grid scale. Plating thickness is a setting,
-  not read from the fab notes.
+  inside barrels or at the barrel-to-pad junction, which is resolved only at grid scale. Plating thickness is not stored
+  by KiCad, so it is a manual setting labelled *assumed*.
 - **Grid error** near features narrower than about 3 cells (see the 0.4 mm row above). Use a smaller cell or check
   convergence. Very large boards at fine grids hit the cell budget.
 - **Ideal contacts:** equipotential pads give singular |J| at their edges, which the peak value excludes. Solder,
   component leads, bus bars and wires are not modelled.
 - **Zone fills:** uses the saved/current fill. Stale fills give wrong answers. The SWIG adapter reads the stackup from
-  the *saved* file, because KiCad 9 SWIG does not wrap BOARD_STACKUP.
+  the *saved* file, because KiCad 9 SWIG does not wrap BOARD_STACKUP (a warning appears when the board has unsaved changes).
 - **Via pads:** the IPC adapter assumes via pads on every spanned layer ("remove unconnected layers" is ignored there).
 - **GUI capture coverage:** only the generated boards in `examples/` were captured in the GUI.
 

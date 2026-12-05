@@ -89,6 +89,7 @@ class ViaResult:
     resistance: float       # full barrel resistance top-to-bottom of span [ohm]
     power: float            # barrel I^2R [W]
     ref: str = ""
+    pad_diameter: float = 0.0   # the via's own pad diameter [mm] (from the board)
 
 
 @dataclass
@@ -111,6 +112,9 @@ class Result:
     info: Dict[str, object]
     settings: Settings
     nets: List[str]
+    thickness_source: Dict[str, str] = field(default_factory=dict)   # layer -> stackup | manual ...
+    plating_source: str = ""
+    board_meta: Dict[str, str] = field(default_factory=dict)
 
     def v_min(self):
         vals = [np.nanmin(v) for v in self.voltage.values() if np.isfinite(v).any()]
@@ -133,6 +137,22 @@ class Result:
 
 
 # ----------------------------------------------------------------------
+
+def thickness_source(board: BoardSnapshot, name: str, st: Settings) -> str:
+    """Where a layer's copper thickness comes from: 'stackup', 'manual (override)', 'manual (stackup ignored)' or
+    'manual (no stackup thickness)'."""
+    if name in st.thickness_override_um:
+        return "manual (override)"
+    lay = board.layer(name)
+    if st.use_stackup_thickness and lay.from_stackup and lay.thickness_mm > 0:
+        return "stackup"
+    return "manual (stackup ignored)" if lay.from_stackup and not st.use_stackup_thickness else "manual (no stackup thickness)"
+
+
+def plating_source(st: Settings) -> str:
+    return ("assumed (default; KiCad stores no plating thickness)" if abs(st.plating_um - physics.DEFAULT_PLATING_UM) < 1e-9
+            else "manual entry")
+
 
 def _layer_thickness_mm(board: BoardSnapshot, name: str, st: Settings) -> float:
     if name in st.thickness_override_um:
@@ -228,10 +248,13 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
     t_r = time.perf_counter()
     h = grid.h
     thick = {ln: _layer_thickness_mm(board, ln, st) for ln in layers}
+    tsrc = {ln: thickness_source(board, ln, st) for ln in layers}
     for ln in layers:
-        if not board.layer(ln).from_stackup and ln not in st.thickness_override_um:
-            warnings.append(f"{ln}: no stackup thickness, using {thick[ln]*1e3:.1f} um "
-                            f"({physics.um_to_oz(thick[ln]*1e3):.2f} oz)")
+        if tsrc[ln] == "manual (no stackup thickness)":
+            warnings.append(f"WARNING {ln}: the board stackup has no copper thickness for this layer; using the manual "
+                            f"value {thick[ln]*1e3:.1f} um ({physics.um_to_oz(thick[ln]*1e3):.2f} oz)")
+    if board.meta.get("stackup_warning"):
+        warnings.append("WARNING " + board.meta["stackup_warning"])
 
     # ---- node numbering for copper cells
     idx = {}
@@ -499,7 +522,7 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
             I = G * (V[na] - V[nb])
             Imax = max(Imax, abs(I)); Pv += G * (V[na] - V[nb]) ** 2; Rt += 1.0 / G
         P_vias += Pv
-        vres.append(ViaResult(v.x, v.y, v.net, v.kind, v.drill, [l for l, _ in nodes], float(Imax), float(Rt), float(Pv), v.ref))
+        vres.append(ViaResult(v.x, v.y, v.net, v.kind, v.drill, [l for l, _ in nodes], float(Imax), float(Rt), float(Pv), v.ref, v.diameter))
     vres.sort(key=lambda r: -r.current)
 
     # ---- contacts
@@ -575,7 +598,8 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
                         f"check temperature rise (IPC-2152)")
     return Result(grid=grid, layers=layers, thickness_mm=thick, coverage=cov, voltage=volt, k_amm=kmap, j_amm2=jmap,
                   jx=jxm, jy=jym, p_wmm2=pmap, contacts=cres, vias=vres, totals=totals, hotspots=hotspots,
-                  warnings=warnings, info=info, settings=st, nets=list(nets))
+                  warnings=warnings, info=info, settings=st, nets=list(nets),
+                  thickness_source=tsrc, plating_source=plating_source(st), board_meta=dict(board.meta))
 
 
 def _hotspots(jmap, grid, layers, contact_cells, k=6, sep_mm=1.5):

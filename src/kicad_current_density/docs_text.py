@@ -3,8 +3,9 @@
 HELP = """KiCad Current Density – quick help
 
 1. Pick the net(s) to analyse (e.g. a power rail and its pour). Use the filter box to search.
-2. Check copper: thickness comes from the board stackup when present; otherwise the default
-   (1 oz = 35 µm, editable in oz or µm). Set temperature and via plating.
+2. Check copper: every layer's thickness comes from the board stackup; only a layer without a stackup thickness uses the
+   manual default (1 oz = 35 µm, editable in oz or µm), shown in red with a warning naming the layer. Each layer's source
+   is listed. Set temperature and via plating (shown as "assumed" until you change it; KiCad stores no plating thickness).
 3. Place contacts:
    • In KiCad: select pads / footprints / vias before launching (or press "Add KiCad selection").
    • In this window: press "Place source" or "Place sink", then click on copper of the active layer.

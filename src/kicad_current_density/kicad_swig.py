@@ -5,6 +5,7 @@ the IPC-API adapter.  Only this module imports pcbnew.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -183,6 +184,16 @@ def snapshot(board, nets: Optional[Sequence[str]] = None, include_pads: bool = T
     snap.nets = sorted(netnames)
     snap.meta["kicad_version"] = pcbnew.Version()
     snap.meta["adapter"] = "swig"
+    from . import projectinfo
+    vd = projectinfo.read_via_defs(board.GetFileName())
+    if vd:
+        snap.meta["via_defs"] = json.dumps(vd)
+    try:
+        if board.GetFileName() and board.IsModified():
+            snap.meta["stackup_warning"] = ("the board has unsaved changes; the stackup thickness is read from the saved "
+                                            "file, so save the board after editing Board Setup > Physical Stackup")
+    except Exception:
+        pass
     return snap
 
 

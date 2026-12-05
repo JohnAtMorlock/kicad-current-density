@@ -164,7 +164,9 @@ class ViewerFrame(wx.Frame):
         g.Add(h3); g.Add((1, 1))
         g.Add(self._label(P, "Via plating"), 0, wx.ALIGN_CENTER_VERTICAL)
         self.plating = self._spin(P, self.st.plating_um, 1, 100, 1, 1.0)
-        h4 = wx.BoxSizer(wx.HORIZONTAL); h4.Add(self.plating); h4.Add(self._label(P, " µm"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.plating_lbl = self._label(P, " µm (assumed)")
+        self.plating.Bind(wx.EVT_SPINCTRLDOUBLE, lambda e: self._update_net_info())
+        h4 = wx.BoxSizer(wx.HORIZONTAL); h4.Add(self.plating); h4.Add(self.plating_lbl, 0, wx.ALIGN_CENTER_VERTICAL)
         g.Add(h4); g.Add((1, 1))
         g.Add(self._label(P, "Grid cell"), 0, wx.ALIGN_CENTER_VERTICAL)
         self.res = wx.Choice(P, choices=[r if r == "Auto" else r + " mm" for r in RESOLUTIONS])
@@ -174,6 +176,7 @@ class ViewerFrame(wx.Frame):
         L.Add(g, 0, wx.ALL, 3)
         self.use_stackup = wx.CheckBox(P, label="Use board stackup thickness when present")
         self.use_stackup.SetValue(self.st.use_stackup_thickness)
+        self.use_stackup.Bind(wx.EVT_CHECKBOX, lambda e: self._update_net_info())
         _style(self.use_stackup)
         L.Add(self.use_stackup, 0, wx.ALL, 3)
         self.stack_info = self._label(P, "", color=MUTED)
@@ -364,10 +367,27 @@ class ViewerFrame(wx.Frame):
         self.net_info.SetLabel(f"{len(nets)} net(s): {tz} zone fills, {tt} track segs, {tv} vias/PTH"
                                if nets else "Check a net (sorted: pours first)")
         lines = []
+        missing = []
+        use_st = self.use_stackup.GetValue()
+        man = float(self.um.GetValue())
         for l in self.snap.layers:
-            lines.append(f"{l.name}: {l.thickness_mm * 1e3:.0f} µm ({physics.um_to_oz(l.thickness_mm * 1e3):.2f} oz) "
-                         f"{'stackup' if l.from_stackup else 'default'}")
+            if use_st and l.from_stackup:
+                t, src = l.thickness_mm * 1e3, "stackup"
+            else:
+                t = man
+                src = "MANUAL (stackup ignored)" if l.from_stackup else "MANUAL (no stackup thickness)"
+                if not l.from_stackup:
+                    missing.append(l.name)
+            lines.append(f"{l.name}: {t:.4g} µm ({physics.um_to_oz(t):.2f} oz)  {src}")
+        if missing:
+            lines.append(f"WARNING: the stackup has no thickness for {', '.join(missing)}; the manual value above is used")
+        if self.snap.meta.get("stackup_warning"):
+            lines.append("WARNING: " + self.snap.meta["stackup_warning"])
         self.stack_info.SetLabel("\n".join(lines))
+        self.stack_info.SetForegroundColour(WARN_R if missing else MUTED)
+        self.stack_info.Wrap(max(200, self._left.GetClientSize().width - 24))
+        pl = float(self.plating.GetValue())
+        self.plating_lbl.SetLabel(" µm (assumed)" if abs(pl - physics.DEFAULT_PLATING_UM) < 1e-9 else " µm (manual)")
 
     def on_net_change(self, evt):
         self.result = None
