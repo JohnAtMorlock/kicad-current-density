@@ -2,80 +2,74 @@
 
 **DC current-density and IR-drop heat maps for real KiCad copper: tracks, zone fills and vias across all copper layers.**
 
-> *Magazine blurb (The Weekly John, Issue 2):* Where does the current actually go? KiCad Current Density reads your board
-> the way the fab will build it, including every zone fill, thermal spoke, via barrel and blind via. It solves Kirchhoff's
-> laws on a fine grid and paints the answer back onto the copper. Click two pads, press Solve, and the hot neck, the
-> starved via or the plane slot shows up in red. It extends John-Mark Phillips' single-layer browser tool **TraceHeat**
-> (Sep 2026) to multilayer boards inside KiCad.
+KiCad Current Density reads your board the way the fab will build it, including every zone fill, thermal spoke, via
+barrel and blind via. It solves Kirchhoff's laws for DC on a fine grid and paints the answer back onto the copper.
+Pick two pads, set the current, press Solve, and the hot neck, the starved via or the plane slot shows up in red.
 
-Version 1.0.0. License: **MIT** (see `LICENSE`). Repo: https://github.com/JohnAtMorlock/kicad-current-density
+![viewer](docs/screenshots/viewer_testboard_via25_kicad10.png)
 
----
+*The plugin window inside KiCad 10.0.8, solving the 5×5-via test on `examples/kcd_test_board`.*
 
-## What it does
-- **Reads the copper as built** from KiCad: track widths and arcs, the *filled* zone polygons (thermal reliefs,
-  clearances and islands included), pads, graphic copper, through/blind/buried/micro vias, and plated pad holes.
-- **Stackup aware:** per-layer copper thickness and layer spacing come from the board's physical stackup. When the
-  stackup is missing it falls back to 35 µm (1 oz), and both the oz and µm fields are editable.
-- **Sources and sinks:** select pads, footprints or vias in KiCad before launching, or click directly on copper in the
-  viewer. You can place any number of contacts on any layers. *Match totals* balances the currents, and you get a clear
-  error when there is no conductive path between contacts.
-- **2.5-D finite-volume solver** (scipy sparse, direct or AMG-CG). A 4-layer board with 600 k unknowns solves in about 10 s.
-- **Outputs:**
-  - voltage-drop map (mV) and current density |J| (A/mm²), plus current per width (A/mm) and power density
-  - per-via currents, contact voltages, total R (ΔV/I and P/I²), ΔV, total power and hotspots
-  - warnings when peak |J| exceeds 15 A/mm² (caution) or 30 A/mm² (danger)
-- **Viewer** (dark UI):
-  - layer selector, four TraceHeat palettes plus viridis, linear/log scale, colour bar always shown with min/max
-  - hover readout in mm and mil, click-to-pin probes, optional flow arrows
-  - Help and Documentation panels
-- **Exports:** heat-map PNG in dark or light print style, with colour bar, mm and mil rulers, scale bar and a metadata
-  block. Also grid CSV, data report (TXT + JSON) and probe report (CSV).
-- **Overlay back into KiCad:**
-  - SWIG version: IR-drop isolines with mV labels, outlines of |J| ≥ 15 A/mm², and hotspot and via-current labels on
-    `User.9`, grouped as `KCD_overlay` and removable with one click.
-  - IPC version: a colour heat-map reference image. This needs KiCad ≥ 10.0.1 and is **untested**.
+Version 1.0.1 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
+
+## Features
+- **Copper as built:** track widths and arcs, the *filled* zone polygons (thermal reliefs, clearances, islands), pads,
+  graphic copper, through / blind / buried / micro vias and plated holes.
+- **Stackup aware:** copper thickness and layer spacing come from the board's physical stackup (35 µm = 1 oz fallback;
+  oz and µm are editable).
+- **Sources and sinks:** select pads, footprints or vias in KiCad before launching, or click on copper in the viewer.
+  *Match totals* balances the currents; a clear error is shown when there is no conductive path.
+- **2.5-D finite-volume solver** (SciPy sparse, direct or AMG-CG). A 4-layer board with 600 k unknowns solves in about 10 s.
+- **Outputs:** voltage drop (mV), current density |J| (A/mm²), current per width, power density, per-via currents, contact
+  voltages, total R, ΔV, power and hotspots. Warnings above 15 A/mm² (caution) and 30 A/mm² (danger).
+- **Viewer:** per-layer maps, four palettes plus viridis, linear/log scale, colour bar always shown, hover readout in mm
+  and mil, pinned probes, flow arrows, built-in help and documentation panel.
+- **Exports:** PNG (dark or light print style with rulers, scale bar and metadata), grid CSV, data report, probe report.
+- **Overlay in KiCad:** isolines with mV labels, outlines of |J| ≥ 15 A/mm² and via-current labels on `User.9`
+  (group `KCD_overlay`, removable with one click).
+- **Command line:** `python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3.4=-5 --cell 0.1 --out results/`
 
 ## Install
-KiCad 10.0.8 is the current release (Dec 2026). The SWIG ActionPlugin API is deprecated in 9/10 and removed in 11, so
-two entry points ship. Both use the same solver core (`kicad_current_density/`, which never imports KiCad).
 
-### Option A: Plugin and Content Manager (custom repository)
-1. In KiCad: *Plugin and Content Manager → Manage… (the gear/“Manage repositories” button) → +*, and add
+### Option A: KiCad Plugin and Content Manager (custom repository)
+1. In KiCad, open *Plugin and Content Manager → Manage…* and add the repository
    `https://raw.githubusercontent.com/JohnAtMorlock/kicad-current-density/main/pcm/repository.json`
-2. Select the new repository in the PCM's repository drop-down, open the *Plugins* tab, pick **KiCad Current Density**,
-   *Install*, then *Apply Pending Changes*.
-3. Restart KiCad's PCB editor. The plugin is under *Tools → External Plugins → Current Density / IR Drop*.
+2. Pick that repository in the drop-down, select **KiCad Current Density** in the *Plugins* tab, click *Install*, then
+   *Apply Pending Changes*.
+3. Restart the PCB editor. The plugin is under *Tools → External Plugins → Current Density / IR Drop*.
 
-The package is the SWIG build (KiCad 9.0 – 10.x). The same zip is attached to the GitHub release:
-https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.0.0
-(`pcm/` in this repo holds `repository.json` and `packages.json`; sha256, sizes and timestamps are generated by
-`scripts/build_pcm_repository.py` and checked against the official PCM schema.) See `docs/PCM_TEST.md` for what was
-tested and what was not.
+![PCM](docs/screenshots/pcm_install_completed_kicad10.png)
+
+Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
+[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.0.1).
 
 ### Option B: drop-in folder
-Download `kicad-current-density-dropin-1.0.0.zip` from the release, unzip it into the scripting plugins folder, then
+Download `kicad-current-density-dropin-1.0.1.zip` from the release and unzip it into KiCad's scripting plugins folder, then
 *Tools → External Plugins → Refresh Plugins*:
 - Linux: `~/.local/share/kicad/<9.0|10.0>/scripting/plugins/`
 - Windows: `%USERPROFILE%\Documents\KiCad\<ver>\scripting\plugins\`
 - macOS: `~/Documents/KiCad/<ver>/scripting/plugins/`
 
-| Package (release assets) | Runtime | KiCad | Status |
+### Required Python packages (both options)
+The plugin needs **numpy, scipy and matplotlib** (pyamg is optional, for very large grids) in the Python that KiCad uses.
+The PCM does **not** install them for a SWIG plugin, and the plugin shows an install hint when they are missing.
+- Debian/Ubuntu KiCad from the distribution: `sudo apt install python3-numpy python3-scipy python3-matplotlib`.
+- KiCad AppImage (tested, 10.0.8): the AppImage's Python is 3.11, so install cp311 wheels into a folder that Python
+  scans, for example `pip install --target ~/.local/lib/python3.11/site-packages numpy scipy matplotlib`
+  with a Python 3.11 `pip`.
+- Windows and macOS: install the same packages into KiCad's bundled Python (on Windows, from the *KiCad Command Prompt*:
+  `python -m pip install numpy scipy matplotlib`). **Not tested by the author.**
+- IPC entry (KiCad 11): KiCad builds a venv from `plugin/requirements.txt`. **Untested.**
+
+### Packages
+| Release asset | Runtime | KiCad | Status |
 |---|---|---|---|
-| `kicad-current-density-pcm-1.0.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | **PCM install from the custom repository tested in KiCad 10.0.8** (not 9); see `docs/PCM_TEST.md` |
-| `kicad-current-density-dropin-1.0.0.zip` | both entries in one folder | 9 / 10 | **tested** in 9.0.2 and 10.0.8 |
-| `kicad-current-density-ipc-pcm-1.0.0.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built + schema-valid, **not run in KiCad yet** |
+| `kicad-current-density-pcm-1.0.1.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
+| `kicad-current-density-dropin-1.0.1.zip` | both entries in one folder | 9 / 10 | drop-in tested in 9.0.2 and 10.0.8 |
+| `kicad-current-density-ipc-pcm-1.0.1.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
 
-Both `metadata.json` files validate against the official PCM schema (`packaging/pcm.v1.schema.json`, from
-go.kicad.org/pcm/schemas/v1) and `plugin.json` against the IPC plugin schema.
-
-**Python dependencies:** numpy, scipy and matplotlib (pyamg optional, for very large grids).
-- Debian/Ubuntu distro KiCad: `sudo apt install python3-scipy python3-matplotlib`.
-- KiCad AppImage, Windows or macOS: install them into KiCad's own Python. For the 10.0.8 AppImage test I placed cp311
-  wheels in `~/.local/lib/python3.11/site-packages`.
-- The plugin shows an install hint if they are missing.
-- IPC version: KiCad builds a venv from `requirements.txt` (kicad-python, numpy, scipy, matplotlib, pillow, wxPython).
-  On Linux, pip may need to build wxPython from source. Untested.
+Package metadata is validated against the official PCM schema (`packaging/`); `pcm/` holds the repository files that
+`scripts/build_pcm_repository.py` generates (sha256, sizes and timestamps).
 
 ## Usage
 1. Open the board and **refill zones** (B). The plugin offers to refill unfilled zones.
@@ -119,7 +113,7 @@ Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --
   - peak |J| leaves out cells at or next to ideal contacts, where the contact edge is singular
 - A full report lists everything, including hotspots.
 
-## Validation (pytest: `tests/`, 34 tests incl. the test board; all pass)
+## Validation (`pytest tests/`: 34 tests, all pass)
 | Check | Result |
 |---|---|
 | 1 mm × 30 mm trace vs ρL/(wt) (13.060 mΩ) | +0.97 % @0.25 mm, +0.39 % @0.1, +0.19 % @0.05, +0.10 % @0.025 (first order); +8.8 % @0.4 mm (trace only 2.5 cells wide) |
@@ -204,7 +198,7 @@ by uniform pick-up over the array width a (F and B each shorten by a/3 per two e
 - **VIA4B (−1.6 %, −0.4 % refined):** the blind barrel is only 0.184 mΩ, but the 0.5 oz In1 track is twice the sheet
   resistance of the outer layers, so In1 carries 46 A/mm² nominal and 90 A/mm² at the via edge (max/ideal via current 1.18).
 
-Figures (light print style, 300 dpi, all in the handoff; samples below):
+Sample figures (light print style, 300 dpi):
 
 | | |
 |---|---|
@@ -238,18 +232,27 @@ Figures (light print style, 300 dpi, all in the handoff; samples below):
 - **Via pads:** the IPC adapter assumes via pads on every spanned layer ("remove unconnected layers" is ignored there).
 - **GUI capture coverage:** only the generated boards in `examples/` were captured in the GUI.
 
-## Safety
+## Screenshots
+| | |
+|---|---|
+| ![](docs/screenshots/plugin_menu_kicad10.png) | ![](docs/screenshots/overlay_ex3_kicad10.png) |
+| *Tools → External Plugins (KiCad 10.0.8)* | *Overlay on the board: isolines, |J| outlines (KiCad 10.0.8)* |
+
+## Safety and the IPC-2152 note
 This tool estimates conduction loss and current crowding. It **does not** rate current capacity or temperature rise:
-use IPC-2152, thermal analysis and measurement for that. A low |J| is not a safety approval. Mains or high-energy
-designs need qualified review.
+use IPC-2152, thermal analysis and measurement for that. A low |J| is not a safety approval, and a high |J| at a sharp
+corner may be a numerical singularity. Mains or high-energy designs need qualified review.
 
-## Lineage
-Physics constants, palettes, the 15/30 A/mm² warnings, probes and the documentation panel follow **TraceHeat**, John-Mark
-Phillips' single-layer browser tool (Sep 2026). This plugin replaces TraceHeat's screenshot thresholding with real
-KiCad geometry and adds layers, vias, stackups and an in-KiCad overlay.
+## Credits
+Constants (σ₀ = 5.8×10⁷ S/m, 0.393 %/°C), palettes and the 15/30 A/mm² warnings follow the TraceHeat single-layer tool.
 
-## Repository layout
-`src/kicad_current_density/` core + adapters + viewer · `plugin/` KiCad entry files · `packages/` built zips ·
-`scripts/` (`build_packages.py`, `build_pcm_repository.py`, `make_examples.py`, `make_testboard.py`, `make_testboard_analysis.py`,
-`make_power_path_example.py`, `make_figures.py`, `viewer_harness.py`) · `tests/` · `examples/` · `pcm/` (PCM repository JSON) ·
-`docs/` (figures, screenshots, PCM test notes) · `packaging/` (official schemas).
+## Development
+- `pip install numpy scipy matplotlib scikit-fem pytest` then `pytest tests/` (the scikit-fem cross-check is skipped without it).
+- Layout: `src/kicad_current_density/` (core, adapters, viewer) · `plugin/` (KiCad entry files) · `scripts/` (package, PCM
+  repository, example-board and figure generators) · `examples/` (boards built with pcbnew) · `tests/` · `pcm/` ·
+  `docs/` · `packaging/` (official schemas).
+- Rebuild packages: `python scripts/build_packages.py && python scripts/build_pcm_repository.py` (needs `jsonschema`).
+- See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## License
+MIT, see [LICENSE](LICENSE).

@@ -1,16 +1,16 @@
 {
   "$schema": "https://gitlab.com/kicad/code/kicad/-/raw/master/kicad/pcm/schemas/pcm.v1.schema.json#/definitions/Repository",
-  "name": "KiCad Current Density (John-Mark Phillips)",
+  "name": "KiCad Current Density",
   "maintainer": {
-    "name": "John-Mark Phillips",
+    "name": "JohnAtMorlock",
     "contact": {
       "web": "https://github.com/JohnAtMorlock/kicad-current-density"
     }
   },
   "packages": {
     "url": "https://raw.githubusercontent.com/JohnAtMorlock/kicad-current-density/main/pcm/packages.json",
-    "sha256": "0215afbc7ed08d0689e7220871e01dc80763bd6cf46c989571e86fe7ef96b252",
-    "update_timestamp": 1796460432,
-    "update_time_utc": "2026-12-05 08:47:12"
+    "sha256": "35534b3908c94e7b9332ea8ebbef93afde59d8c1442de3d2d6b00d1b945b4e44",
+    "update_timestamp": 1796461371,
+    "update_time_utc": "2026-12-05 09:02:51"
   }
 }

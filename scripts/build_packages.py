@@ -61,7 +61,7 @@ def metadata(runtime, ident, name, kmin, kmax=None, size=None, sha=None, isize=N
         "description_full": DESC_FULL,
         "identifier": ident,
         "type": "plugin",
-        "author": {"name": "John-Mark Phillips", "contact": {"github": "https://github.com/JohnAtMorlock"}},
+        "author": {"name": "JohnAtMorlock", "contact": {"github": "https://github.com/JohnAtMorlock"}},
         "license": "MIT",
         "resources": {"homepage": REPO, "repository": REPO + ".git"},
         "tags": ["analysis", "current-density", "ir-drop", "power", "pdn", "simulation"],
@@ -119,9 +119,9 @@ if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     copy_plugin(DROP)
     zipdir(DROP, os.path.join(OUT, f"kicad-current-density-dropin-{V}.zip"), "kicad_current_density_plugin")
-    a = build_pcm("swig", "com.weeklyjohn.kicad-current-density", "KiCad Current Density", "9.0", "10.99",
+    a = build_pcm("swig", "com.github.johnatmorlock.kicad-current-density", "KiCad Current Density", "9.0", "10.99",
                   f"kicad-current-density-pcm-{V}.zip")
-    b = build_pcm("ipc", "com.weeklyjohn.kicad-current-density-ipc", "KiCad Current Density (IPC API)", "9.0", None,
+    b = build_pcm("ipc", "com.github.johnatmorlock.kicad-current-density-ipc", "KiCad Current Density (IPC API)", "9.0", None,
                   f"kicad-current-density-ipc-pcm-{V}.zip")
     validate_plugin_json()
     print("built:", a, b)

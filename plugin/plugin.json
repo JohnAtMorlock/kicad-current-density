@@ -1,6 +1,6 @@
 {
   "$schema": "https://go.kicad.org/api/schemas/v1",
-  "identifier": "com.weeklyjohn.kicad-current-density",
+  "identifier": "com.github.johnatmorlock.kicad-current-density",
   "name": "KiCad Current Density (IPC)",
   "description": "2.5-D DC current-density and IR-drop analysis of tracks, zone fills and vias.",
   "runtime": {

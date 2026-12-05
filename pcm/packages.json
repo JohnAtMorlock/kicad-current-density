@@ -5,10 +5,10 @@
       "name": "KiCad Current Density",
       "description": "DC current density and IR drop heat maps for traces, pours and vias (2.5-D solver)",
       "description_full": "Finds where current crowds in your copper. KiCad Current Density reads the board as built - tracks, arcs, the actual zone fill polygons, pads and vias across all copper layers - rasterises the selected net(s) and solves a 2.5-D finite-volume resistive network (sheet resistance per layer from the stackup, vias as barrel resistors). Place current sources and sinks on pads/footprints/vias selected in KiCad or by clicking in the viewer, then inspect voltage-drop and current-density heat maps per layer, per-via currents, total resistance, power and hotspots. Exports publication-quality PNGs, CSV grids and reports.\n\nDC only; see the README for assumptions and limits. Temperature rise / current capacity must be checked separately (IPC-2152).",
-      "identifier": "com.weeklyjohn.kicad-current-density",
+      "identifier": "com.github.johnatmorlock.kicad-current-density",
       "type": "plugin",
       "author": {
-        "name": "John-Mark Phillips",
+        "name": "JohnAtMorlock",
         "contact": {
           "github": "https://github.com/JohnAtMorlock"
         }
@@ -28,7 +28,7 @@
       ],
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "status": "testing",
           "kicad_version": "9.0",
           "runtime": "swig",
@@ -38,10 +38,10 @@
             "macos"
           ],
           "kicad_version_max": "10.99",
-          "download_url": "https://github.com/JohnAtMorlock/kicad-current-density/releases/download/v1.0.0/kicad-current-density-pcm-1.0.0.zip",
-          "download_sha256": "52c1eb0b6de209541e89c360bafb66fcfe06a22615abab8671cf12f5a83a17a9",
-          "download_size": 62811,
-          "install_size": 155406
+          "download_url": "https://github.com/JohnAtMorlock/kicad-current-density/releases/download/v1.0.1/kicad-current-density-pcm-1.0.1.zip",
+          "download_sha256": "9795b700d0b128c4094459b1ea4bbe41a22a64fd3edd4f3b5965f38e6653055a",
+          "download_size": 62764,
+          "install_size": 155355
         }
       ]
     }

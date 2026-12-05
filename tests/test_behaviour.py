@@ -91,5 +91,5 @@ def test_package_metadata_valid():
     import sys
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import build_packages as bp
-    bp.validate(bp.metadata("swig", "com.weeklyjohn.kicad-current-density", "x", "9.0", "10.99"))
+    bp.validate(bp.metadata("swig", "com.github.johnatmorlock.kicad-current-density", "x", "9.0", "10.99"))
     bp.validate_plugin_json()

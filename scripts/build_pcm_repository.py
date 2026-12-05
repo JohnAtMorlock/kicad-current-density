@@ -36,8 +36,8 @@ def main():
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     repo = {
         "$schema": "https://gitlab.com/kicad/code/kicad/-/raw/master/kicad/pcm/schemas/pcm.v1.schema.json#/definitions/Repository",
-        "name": "KiCad Current Density (John-Mark Phillips)",
-        "maintainer": {"name": "John-Mark Phillips", "contact": {"web": f"https://github.com/{OWNER}/{REPO_NAME}"}},
+        "name": "KiCad Current Density",
+        "maintainer": {"name": "JohnAtMorlock", "contact": {"web": f"https://github.com/{OWNER}/{REPO_NAME}"}},
         "packages": {"url": f"{RAW}/packages.json", "sha256": hashlib.sha256(pk_bytes).hexdigest(),
                      "update_timestamp": int(now.timestamp()), "update_time_utc": now.strftime("%Y-%m-%d %H:%M:%S")},
     }

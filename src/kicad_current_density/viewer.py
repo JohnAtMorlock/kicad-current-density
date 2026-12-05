@@ -1,6 +1,6 @@
 """wxPython + matplotlib viewer: net picker, click-to-place contacts, solve, heat maps, probes, exports.
 
-Dark UI (John-Mark's preference); exports can use the light print style.
+Dark UI; exports can use the light print style.
 Runs standalone (python -m kicad_current_density view board.kicad_pcb) or inside KiCad (SWIG ActionPlugin
 or IPC plugin) with a `hooks` object that talks to the board.
 """

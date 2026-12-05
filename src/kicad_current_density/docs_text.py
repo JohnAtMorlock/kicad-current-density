@@ -57,6 +57,6 @@ ASSUMPTIONS & LIMITS
 • Current-carrying capacity / temperature rise is a separate question: use IPC-2152 and thermal
   analysis. A low |J| does not guarantee a safe design, and this tool is not a safety certification.
 
-Lineage: the physics and UI conventions follow John-Mark Phillips' single-layer browser tool
-TraceHeat (Sep 2026); this plugin extends it to real multilayer KiCad copper with vias.
+Lineage: constants, palettes and warning thresholds follow the TraceHeat single-layer tool; this plugin
+extends them to real multilayer KiCad copper with vias.
 """
