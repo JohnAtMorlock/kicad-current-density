@@ -1,0 +1,853 @@
+"""wxPython + matplotlib viewer: net picker, click-to-place contacts, solve, heat maps, probes, exports.
+
+Dark UI (John-Mark's preference); exports can use the light print style.
+Runs standalone (python -m kicad_current_density view board.kicad_pcb) or inside KiCad (SWIG ActionPlugin
+or IPC plugin) with a `hooks` object that talks to the board.
+"""
+from __future__ import annotations
+
+import math
+import os
+import threading
+import traceback
+from typing import List, Optional
+
+import numpy as np
+import wx
+import matplotlib
+matplotlib.use("WXAgg")
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
+
+from . import physics, report, __version__
+from .contacts import match_totals
+from .docs_text import DOCS, HELP
+from .geometry import BoardSnapshot, Contact
+from .raster import Grid, SuperMask
+from .solver import Settings, SolveError, solve
+
+BG = wx.Colour(30, 32, 36)
+PANEL = wx.Colour(38, 41, 46)
+FIELD = wx.Colour(48, 52, 58)
+FG = wx.Colour(225, 225, 225)
+MUTED = wx.Colour(160, 165, 172)
+ACCENT = wx.Colour(255, 140, 64)
+WARN_Y = wx.Colour(255, 205, 60)
+WARN_R = wx.Colour(255, 85, 75)
+OK_G = wx.Colour(120, 210, 120)
+
+QUANTITY_KEYS = ["drop", "j", "k", "p", "copper"]
+QUANTITY_LABELS = ["Voltage drop [mV]", "|J| current density [A/mm²]", "Current per width [A/mm]",
+                   "Power density [W/cm²]", "Copper (coverage)"]
+RESOLUTIONS = ["Auto", "0.05", "0.075", "0.1", "0.15", "0.2", "0.25", "0.35", "0.5"]
+
+
+def _style(w, bg=PANEL, fg=FG):
+    try:
+        w.SetBackgroundColour(bg)
+        w.SetForegroundColour(fg)
+    except Exception:
+        pass
+    return w
+
+
+class TextDialog(wx.Dialog):
+    def __init__(self, parent, title, text):
+        super().__init__(parent, title=title, size=(760, 640), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        _style(self, BG)
+        tc = wx.TextCtrl(self, value=text, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
+        tc.SetFont(wx.Font(10, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
+        _style(tc, FIELD)
+        s = wx.BoxSizer(wx.VERTICAL)
+        s.Add(tc, 1, wx.EXPAND | wx.ALL, 8)
+        b = wx.Button(self, wx.ID_OK, "Close")
+        s.Add(b, 0, wx.ALIGN_RIGHT | wx.ALL, 8)
+        self.SetSizer(s)
+
+
+class ViewerFrame(wx.Frame):
+    def __init__(self, snap: BoardSnapshot, contacts=None, nets=None, settings: Optional[Settings] = None,
+                 board=None, hooks=None, title_suffix=""):
+        super().__init__(None, title=f"KiCad Current Density – {snap.name}{title_suffix}", size=(1600, 1000))
+        self.snap = snap
+        self.board = board
+        self.hooks = hooks
+        self.st = settings or Settings()
+        self.contacts: List[Contact] = list(contacts or [])
+        self.result = None
+        self.probes: List[dict] = []
+        self.place_mode = None       # "source" | "sink" | None
+        self.preview = None          # (grid, {layer: coverage}, layers)
+        self.busy = False
+        self._last_hover = None
+        _style(self, BG)
+        self._build_ui()
+        stats = snap.net_stats()
+        self.all_nets = sorted(stats.keys(), key=lambda n: (-(stats[n]["zones"] * 10000 + stats[n]["vias"] * 10
+                                                              + stats[n]["tracks"]), n))
+        self.net_stats = stats
+        self._fill_nets(nets or [])
+        self._refresh_contacts()
+        self._update_preview()
+        self.Bind(wx.EVT_CLOSE, self.on_close)
+
+    # ------------------------------------------------------------------ UI
+    def _label(self, parent, text, bold=False, color=FG, size=None):
+        t = wx.StaticText(parent, label=text)
+        f = t.GetFont()
+        if bold:
+            f.SetWeight(wx.FONTWEIGHT_BOLD)
+        if size:
+            f.SetPointSize(size)
+        t.SetFont(f)
+        _style(t, PANEL, color)
+        return t
+
+    def _spin(self, parent, val, lo, hi, digits=3, inc=1.0, handler=None, width=95):
+        s = wx.SpinCtrlDouble(parent, value=str(val), min=lo, max=hi, inc=inc, initial=val, size=(width, -1))
+        s.SetDigits(digits)
+        _style(s, FIELD)
+        if handler:
+            s.Bind(wx.EVT_SPINCTRLDOUBLE, handler)
+            s.Bind(wx.EVT_TEXT_ENTER, handler)
+        return s
+
+    def _section(self, sizer, parent, title):
+        sizer.AddSpacer(8)
+        sizer.Add(self._label(parent, title, bold=True, color=ACCENT, size=10), 0, wx.LEFT | wx.TOP, 4)
+        line = wx.StaticLine(parent)
+        sizer.Add(line, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 3)
+
+    def _btn(self, parent, label, handler, tip=None):
+        b = wx.Button(parent, label=label)
+        _style(b, FIELD)
+        b.Bind(wx.EVT_BUTTON, handler)
+        if tip:
+            b.SetToolTip(tip)
+        return b
+
+    def _build_ui(self):
+        root = wx.BoxSizer(wx.HORIZONTAL)
+        left = wx.ScrolledWindow(self, style=wx.VSCROLL)
+        left.SetScrollRate(0, 12)
+        left.SetMinSize((380, -1))
+        _style(left, PANEL)
+        L = wx.BoxSizer(wx.VERTICAL)
+        P = left
+
+        # nets
+        self._section(L, P, "1  Net(s)")
+        self.net_filter = wx.SearchCtrl(P, size=(-1, -1))
+        self.net_filter.ShowCancelButton(True)
+        self.net_filter.Bind(wx.EVT_TEXT, lambda e: self._fill_nets(self._checked_nets()))
+        _style(self.net_filter, FIELD)
+        L.Add(self.net_filter, 0, wx.EXPAND | wx.ALL, 3)
+        self.net_list = wx.CheckListBox(P, size=(-1, 120))
+        _style(self.net_list, FIELD)
+        self.net_list.Bind(wx.EVT_CHECKLISTBOX, self.on_net_change)
+        L.Add(self.net_list, 0, wx.EXPAND | wx.ALL, 3)
+        self.net_info = self._label(P, "", color=MUTED)
+        L.Add(self.net_info, 0, wx.ALL, 3)
+
+        # copper
+        self._section(L, P, "2  Copper && material")
+        g = wx.FlexGridSizer(0, 3, 4, 6)
+        g.Add(self._label(P, "Default copper"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.oz = self._spin(P, round(physics.um_to_oz(self.st.default_copper_um), 3), 0.1, 20, 2, 1.0, self.on_oz)
+        self.um = self._spin(P, self.st.default_copper_um, 1, 700, 1, 1.0, self.on_um)
+        h1 = wx.BoxSizer(wx.HORIZONTAL); h1.Add(self.oz); h1.Add(self._label(P, " oz"), 0, wx.ALIGN_CENTER_VERTICAL)
+        h2 = wx.BoxSizer(wx.HORIZONTAL); h2.Add(self.um); h2.Add(self._label(P, " µm"), 0, wx.ALIGN_CENTER_VERTICAL)
+        g.Add(h1); g.Add(h2)
+        g.Add(self._label(P, "Temperature"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.temp = self._spin(P, self.st.temperature_c, physics.T_MIN_C, physics.T_MAX_C, 1, 1.0)
+        h3 = wx.BoxSizer(wx.HORIZONTAL); h3.Add(self.temp); h3.Add(self._label(P, " °C"), 0, wx.ALIGN_CENTER_VERTICAL)
+        g.Add(h3); g.Add((1, 1))
+        g.Add(self._label(P, "Via plating"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.plating = self._spin(P, self.st.plating_um, 1, 100, 1, 1.0)
+        h4 = wx.BoxSizer(wx.HORIZONTAL); h4.Add(self.plating); h4.Add(self._label(P, " µm"), 0, wx.ALIGN_CENTER_VERTICAL)
+        g.Add(h4); g.Add((1, 1))
+        g.Add(self._label(P, "Grid cell"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.res = wx.Choice(P, choices=[r if r == "Auto" else r + " mm" for r in RESOLUTIONS])
+        _style(self.res, FIELD)
+        self.res.SetSelection(0)
+        g.Add(self.res); g.Add((1, 1))
+        L.Add(g, 0, wx.ALL, 3)
+        self.use_stackup = wx.CheckBox(P, label="Use board stackup thickness when present")
+        self.use_stackup.SetValue(self.st.use_stackup_thickness)
+        _style(self.use_stackup)
+        L.Add(self.use_stackup, 0, wx.ALL, 3)
+        self.stack_info = self._label(P, "", color=MUTED)
+        L.Add(self.stack_info, 0, wx.ALL, 3)
+
+        # contacts
+        self._section(L, P, "3  Sources && sinks")
+        bh = wx.BoxSizer(wx.HORIZONTAL)
+        self.b_src = wx.ToggleButton(P, label="Place source (+)")
+        self.b_snk = wx.ToggleButton(P, label="Place sink (−)")
+        for b, m in ((self.b_src, "source"), (self.b_snk, "sink")):
+            _style(b, FIELD)
+            b.Bind(wx.EVT_TOGGLEBUTTON, lambda e, m=m: self.on_place_mode(m))
+            bh.Add(b, 1, wx.RIGHT, 3)
+        L.Add(bh, 0, wx.EXPAND | wx.ALL, 3)
+        if self.hooks is not None:
+            L.Add(self._btn(P, "Add KiCad selection (pads / footprints / vias)", self.on_add_selection,
+                            "Select pads, footprints or vias in the PCB editor first"), 0, wx.EXPAND | wx.ALL, 3)
+        self.clist = wx.ListCtrl(P, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 130))
+        _style(self.clist, FIELD)
+        for i, (c, w) in enumerate((("Contact", 120), ("I [A]", 62), ("Layer", 80), ("Ø mm", 48), ("Mode", 60))):
+            self.clist.InsertColumn(i, c, width=w)
+        self.clist.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_contact_sel)
+        L.Add(self.clist, 0, wx.EXPAND | wx.ALL, 3)
+        e = wx.FlexGridSizer(0, 4, 4, 6)
+        e.Add(self._label(P, "Current A"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.c_cur = self._spin(P, 1.0, -10000, 10000, 3, 1.0, self.on_contact_edit)
+        e.Add(self.c_cur)
+        e.Add(self._label(P, "Ø mm"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=80)
+        e.Add(self.c_dia)
+        e.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.c_layer = wx.Choice(P, choices=[])
+        _style(self.c_layer, FIELD)
+        self.c_layer.Bind(wx.EVT_CHOICE, self.on_contact_edit)
+        e.Add(self.c_layer)
+        e.Add(self._label(P, "Mode"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.c_mode = wx.Choice(P, choices=["equipotential", "uniform"])
+        _style(self.c_mode, FIELD)
+        self.c_mode.Bind(wx.EVT_CHOICE, self.on_contact_edit)
+        e.Add(self.c_mode)
+        L.Add(e, 0, wx.ALL, 3)
+        bh2 = wx.BoxSizer(wx.HORIZONTAL)
+        bh2.Add(self._btn(P, "Match totals", self.on_match, "Scale sinks so that they equal the sources"), 1, wx.RIGHT, 3)
+        bh2.Add(self._btn(P, "Remove", self.on_remove_contact), 1, wx.RIGHT, 3)
+        bh2.Add(self._btn(P, "Clear all", self.on_clear_contacts), 1)
+        L.Add(bh2, 0, wx.EXPAND | wx.ALL, 3)
+        self.balance_lbl = self._label(P, "", color=MUTED)
+        L.Add(self.balance_lbl, 0, wx.ALL, 3)
+
+        # solve
+        self._section(L, P, "4  Compute")
+        self.b_solve = wx.Button(P, label="Solve")
+        f = self.b_solve.GetFont(); f.SetWeight(wx.FONTWEIGHT_BOLD); f.SetPointSize(f.GetPointSize() + 2)
+        self.b_solve.SetFont(f)
+        self.b_solve.SetBackgroundColour(wx.Colour(200, 95, 30)); self.b_solve.SetForegroundColour(wx.WHITE)
+        self.b_solve.Bind(wx.EVT_BUTTON, self.on_solve)
+        L.Add(self.b_solve, 0, wx.EXPAND | wx.ALL, 3)
+        self.status_lbl = self._label(P, "Place a source and a sink, then Solve.", color=MUTED)
+        L.Add(self.status_lbl, 0, wx.ALL, 3)
+
+        left.SetSizer(L)
+        # second control column (right edge)
+        side = wx.ScrolledWindow(self, style=wx.VSCROLL)
+        side.SetScrollRate(0, 12)
+        side.SetMinSize((370, -1))
+        _style(side, PANEL)
+        self._left = left
+        self._side = side
+        L = wx.BoxSizer(wx.VERTICAL)
+        P = side
+        # display
+        self._section(L, P, "5  Display")
+        d = wx.FlexGridSizer(0, 2, 4, 6)
+        d.Add(self._label(P, "Map"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.q = wx.Choice(P, choices=QUANTITY_LABELS); self.q.SetSelection(1); _style(self.q, FIELD)
+        d.Add(self.q, 1, wx.EXPAND)
+        d.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.layer = wx.Choice(P, choices=[]); _style(self.layer, FIELD)
+        d.Add(self.layer, 1, wx.EXPAND)
+        d.Add(self._label(P, "Palette"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.pal = wx.Choice(P, choices=report.PALETTES); self.pal.SetSelection(0); _style(self.pal, FIELD)
+        d.Add(self.pal, 1, wx.EXPAND)
+        d.Add(self._label(P, "Scale"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.scale = wx.RadioBox(P, choices=["Linear", "Log"], style=wx.RA_HORIZONTAL); _style(self.scale)
+        d.Add(self.scale)
+        L.Add(d, 0, wx.EXPAND | wx.ALL, 3)
+        oh = wx.BoxSizer(wx.HORIZONTAL)
+        self.cb_arrows = wx.CheckBox(P, label="Flow arrows"); _style(self.cb_arrows)
+        self.cb_vias = wx.CheckBox(P, label="Vias"); self.cb_vias.SetValue(True); _style(self.cb_vias)
+        self.cb_ghost = wx.CheckBox(P, label="Copper outline"); self.cb_ghost.SetValue(True); _style(self.cb_ghost)
+        for cb in (self.cb_arrows, self.cb_vias, self.cb_ghost):
+            oh.Add(cb, 0, wx.RIGHT, 8)
+            cb.Bind(wx.EVT_CHECKBOX, lambda e: self.redraw())
+        L.Add(oh, 0, wx.ALL, 3)
+        for w_ in (self.q, self.layer, self.pal):
+            w_.Bind(wx.EVT_CHOICE, lambda e: self.redraw())
+        self.scale.Bind(wx.EVT_RADIOBOX, lambda e: self.redraw())
+
+        # results
+        self._section(L, P, "6  Results")
+        self.results = wx.TextCtrl(P, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2, size=(-1, 230))
+        self.results.SetFont(wx.Font(9, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
+        _style(self.results, FIELD)
+        L.Add(self.results, 0, wx.EXPAND | wx.ALL, 3)
+        self.warn_lbl = self._label(P, "", color=WARN_Y)
+        self.warn_lbl.Wrap(350)
+        L.Add(self.warn_lbl, 0, wx.ALL, 3)
+
+        # probes
+        self._section(L, P, "7  Probes")
+        self.plist = wx.ListCtrl(P, style=wx.LC_REPORT, size=(-1, 100))
+        _style(self.plist, FIELD)
+        for i, (c, w) in enumerate((("#", 34), ("Layer", 70), ("x,y mm", 100), ("drop mV", 70), ("|J| A/mm²", 75))):
+            self.plist.InsertColumn(i, c, width=w)
+        L.Add(self.plist, 0, wx.EXPAND | wx.ALL, 3)
+        L.Add(self._btn(P, "Clear probes", self.on_clear_probes), 0, wx.ALL, 3)
+
+        # export
+        self._section(L, P, "8  Export")
+        self.cb_light = wx.CheckBox(P, label="Light print style for PNG (300 dpi)"); self.cb_light.SetValue(False)
+        _style(self.cb_light)
+        L.Add(self.cb_light, 0, wx.ALL, 3)
+        eg = wx.GridSizer(0, 2, 3, 3)
+        eg.Add(self._btn(P, "Heat-map PNG…", self.on_export_png), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Grid CSV…", self.on_export_csv), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Data report…", self.on_export_report), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Probe report…", self.on_export_probes), 0, wx.EXPAND)
+        if self.hooks is not None:
+            eg.Add(self._btn(P, "Overlay on board", self.on_overlay, "Place the current map as an image on a User layer"), 0, wx.EXPAND)
+            eg.Add(self._btn(P, "Remove overlay", self.on_remove_overlay), 0, wx.EXPAND)
+        L.Add(eg, 0, wx.EXPAND | wx.ALL, 3)
+
+        # help
+        self._section(L, P, "9  Help")
+        hh = wx.BoxSizer(wx.HORIZONTAL)
+        hh.Add(self._btn(P, "Help", lambda e: TextDialog(self, "Help", HELP).ShowModal()), 1, wx.RIGHT, 3)
+        hh.Add(self._btn(P, "Documentation", lambda e: TextDialog(self, "Documentation", DOCS).ShowModal()), 1)
+        L.Add(hh, 0, wx.EXPAND | wx.ALL, 3)
+        L.Add(self._label(P, f"KiCad Current Density v{__version__}", color=MUTED), 0, wx.ALL, 6)
+        side.SetSizer(L)
+
+        # right: canvas
+        right = wx.Panel(self)
+        _style(right, BG)
+        R = wx.BoxSizer(wx.VERTICAL)
+        self.fig = Figure(facecolor=report.THEMES["dark"]["bg"])
+        self.canvas = FigureCanvasWxAgg(right, -1, self.fig)
+        self.toolbar = NavigationToolbar2WxAgg(self.canvas)
+        self.toolbar.Realize()
+        R.Add(self.toolbar, 0, wx.EXPAND)
+        R.Add(self.canvas, 1, wx.EXPAND)
+        self.hover = wx.StaticText(right, label=" ")
+        self.hover.SetFont(wx.Font(10, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL))
+        _style(self.hover, BG, FG)
+        R.Add(self.hover, 0, wx.EXPAND | wx.ALL, 4)
+        right.SetSizer(R)
+        self.canvas.mpl_connect("motion_notify_event", self.on_motion)
+        self.canvas.mpl_connect("button_press_event", self.on_click)
+        self.canvas.mpl_connect("scroll_event", self.on_scroll)
+        root.Add(left, 0, wx.EXPAND)
+        root.Add(right, 1, wx.EXPAND)
+        root.Add(side, 0, wx.EXPAND)
+        self.SetSizer(root)
+        self.CreateStatusBar()
+        self.SetStatusText("Ready")
+
+    # ------------------------------------------------------------------ nets
+    def _checked_nets(self):
+        return [self.net_list.GetString(i) for i in self.net_list.GetCheckedItems()] + \
+               [n for n in getattr(self, "_hidden_checked", [])]
+
+    def _fill_nets(self, checked):
+        flt = self.net_filter.GetValue().lower() if hasattr(self, "net_filter") else ""
+        shown = [n for n in self.all_nets if flt in n.lower()]
+        self._hidden_checked = [n for n in checked if n not in shown]
+        self.net_list.Set(shown)
+        for i, n in enumerate(shown):
+            if n in checked:
+                self.net_list.Check(i)
+        self._update_net_info()
+
+    def _update_net_info(self):
+        nets = self._checked_nets()
+        tz = sum(self.net_stats[n]["zones"] for n in nets)
+        tt = sum(self.net_stats[n]["tracks"] for n in nets)
+        tv = sum(self.net_stats[n]["vias"] for n in nets)
+        self.net_info.SetLabel(f"{len(nets)} net(s): {tz} zone fills, {tt} track segs, {tv} vias/PTH"
+                               if nets else "Check a net (sorted: pours first)")
+        lines = []
+        for l in self.snap.layers:
+            lines.append(f"{l.name}: {l.thickness_mm * 1e3:.0f} µm ({physics.um_to_oz(l.thickness_mm * 1e3):.2f} oz) "
+                         f"{'stackup' if l.from_stackup else 'default'}")
+        self.stack_info.SetLabel("\n".join(lines))
+
+    def on_net_change(self, evt):
+        self.result = None
+        self._update_net_info()
+        self._update_preview()
+
+    # ------------------------------------------------------------------ preview
+    def _active_layers(self):
+        nets = set(self._checked_nets())
+        used = set()
+        for t in self.snap.tracks:
+            if t.net in nets: used.add(t.layer)
+        for s in self.snap.shapes:
+            if s.net in nets: used.add(s.layer)
+        return [l.name for l in self.snap.layers if l.name in used] or [l.name for l in self.snap.layers]
+
+    def _update_preview(self):
+        nets = self._checked_nets()
+        layers = self._active_layers()
+        cur = self.layer.GetStringSelection()
+        self.layer.Set(layers)
+        self.layer.SetSelection(layers.index(cur) if cur in layers else 0)
+        self.c_layer.Set(self.snap.layer_names())
+        if not nets:
+            self.preview = None
+            self.redraw()
+            return
+        try:
+            sel = self.snap.filter_nets(nets)
+            bb = sel.bbox()
+            span = max(bb[2] - bb[0], bb[3] - bb[1])
+            h = max(span / 1400.0, 0.03)
+            grid = Grid.around(bb, h, 1.0)
+            cov = {}
+            for ln in layers:
+                sm = SuperMask(grid, 1)
+                for s in sel.shapes:
+                    if s.layer == ln:
+                        for p in s.polys: sm.add_polygon(p)
+                for t in sel.tracks:
+                    if t.layer == ln:
+                        sm.add_capsule(t.x1, t.y1, t.x2, t.y2, max(t.width, h))
+                cov[ln] = sm.coverage()
+            self.preview = (grid, cov, layers)
+        except Exception as ex:
+            self.preview = None
+            self.SetStatusText(f"preview failed: {ex}")
+        self.redraw()
+
+    # ------------------------------------------------------------------ drawing
+    def _q(self):
+        return QUANTITY_KEYS[self.q.GetSelection()]
+
+    def redraw(self, keep_view=True):
+        T = report.THEMES["dark"]
+        old = None
+        if keep_view and self.fig.axes and getattr(self, "_view_key", None) == self._cur_view_key():
+            a = self.fig.axes[0]
+            old = (a.get_xlim(), a.get_ylim())
+        self.fig.clear()
+        self.fig.set_facecolor(T["bg"])
+        ax = self.fig.add_axes([0.06, 0.08, 0.80, 0.86])
+        cax = self.fig.add_axes([0.90, 0.12, 0.018, 0.76])
+        layer = self.layer.GetStringSelection()
+        if self.result is not None and layer in self.result.layers:
+            q = self._q()
+            report.draw_map(ax, self.result, layer, q, self.scale.GetSelection() == 1, self.pal.GetStringSelection(),
+                            "dark", self.contacts, [p for p in self.probes if p["layer"] == layer],
+                            ghost=self.cb_ghost.GetValue(), arrows=self.cb_arrows.GetValue(),
+                            vias=self.cb_vias.GetValue(), cax=cax, fig=self.fig, fontsize=9)
+            ax.set_title(f"{QUANTITY_LABELS[QUANTITY_KEYS.index(q)]} – {layer}", color=T["fg"], fontsize=11)
+        elif self.preview is not None:
+            grid, cov, layers = self.preview
+            from matplotlib.colors import ListedColormap
+            ax.set_facecolor(T["ax"])
+            for ln in layers:
+                if ln != layer:
+                    m = np.where(cov[ln] > 0.3, 1.0, np.nan)
+                    ax.imshow(m, extent=grid.extent, cmap=ListedColormap([T["ghost"]]), alpha=0.6, interpolation="nearest")
+            if layer in cov:
+                m = np.where(cov[layer] > 0.3, 1.0, np.nan)
+                ax.imshow(m, extent=grid.extent, cmap=ListedColormap(["#c8783c"]), interpolation="nearest")
+            for v in self.snap.vias:
+                if v.net in self._checked_nets() and layer in v.layers:
+                    ax.add_patch(matplotlib.patches.Circle((v.x, v.y), max(v.drill / 2, 0.1), fill=True,
+                                                           fc=T["bg"], ec=T["fg"], lw=0.4))
+            report.draw_map  # noqa
+            self._draw_contacts(ax, layer, T)
+            ax.set_xlim(grid.extent[0], grid.extent[1]); ax.set_ylim(grid.extent[2], grid.extent[3])
+            ax.set_aspect("equal")
+            ax.tick_params(colors=T["fg"], labelsize=8)
+            for s in ax.spines.values(): s.set_color(T["grid"])
+            ax.set_xlabel("x [mm]", color=T["fg"]); ax.set_ylabel("y [mm]", color=T["fg"])
+            ax.set_title(f"Copper of {', '.join(self._checked_nets())} – {layer} (click to place contacts, then Solve)",
+                         color=T["fg"], fontsize=11)
+            cax.set_visible(False)
+        else:
+            ax.set_facecolor(T["ax"]); cax.set_visible(False)
+            ax.text(0.5, 0.5, "Select a net to analyse", color=T["fg"], ha="center", va="center", transform=ax.transAxes,
+                    fontsize=14)
+            ax.set_xticks([]); ax.set_yticks([])
+        if old:
+            ax.set_xlim(*old[0]); ax.set_ylim(*old[1])
+        self._view_key = self._cur_view_key()
+        self.canvas.draw_idle()
+
+    def _cur_view_key(self):
+        return (tuple(self._checked_nets()), self.result is not None)
+
+    def _draw_contacts(self, ax, layer, T):
+        import matplotlib.patches as mp
+        for c in self.contacts:
+            col = T["src"] if c.current > 0 else T["snk"]
+            ls = "-" if layer in c.layers else ":"
+            if c.polys:
+                for ln, pl in c.polys.items():
+                    if ln != layer and layer in c.polys:
+                        continue
+                    for poly in pl:
+                        ax.add_patch(mp.Polygon(np.asarray(poly[0]), closed=True, fill=False, ec=col, lw=1.5, ls=ls))
+                    break
+            else:
+                ax.add_patch(mp.Circle((c.x, c.y), c.diameter / 2, fill=False, ec=col, lw=1.5, ls=ls))
+            ax.annotate(f"{c.name}\n{c.current:+.3g} A", (c.x, c.y), xytext=(6, 6), textcoords="offset points",
+                        color=col, fontsize=8, fontweight="bold")
+
+    # ------------------------------------------------------------------ mouse
+    def on_scroll(self, evt):
+        if evt.inaxes is None or not self.fig.axes:
+            return
+        ax = self.fig.axes[0]
+        k = 1 / 1.25 if evt.button == "up" else 1.25
+        x0, x1 = ax.get_xlim(); y0, y1 = ax.get_ylim()
+        cx, cy = evt.xdata, evt.ydata
+        ax.set_xlim(cx + (x0 - cx) * k, cx + (x1 - cx) * k)
+        ax.set_ylim(cy + (y0 - cy) * k, cy + (y1 - cy) * k)
+        self.canvas.draw_idle()
+
+    def on_motion(self, evt):
+        if evt.inaxes is None or not self.fig.axes or evt.inaxes is not self.fig.axes[0]:
+            return
+        x, y = evt.xdata, evt.ydata
+        layer = self.layer.GetStringSelection()
+        s = f"x {x:8.3f} mm ({x / 0.0254:7.0f} mil)   y {y:8.3f} mm ({y / 0.0254:7.0f} mil)   {layer}"
+        if self.result is not None and layer in self.result.layers:
+            r = self.result.value_at(layer, x, y)
+            if r:
+                s += (f"   drop {r['drop_mv']:9.4g} mV   |J| {r['j']:8.4g} A/mm²   K {r['k']:7.3g} A/mm   "
+                      f"P {r['p'] * 100:7.3g} W/cm²")
+            else:
+                s += "   (no copper)"
+        if self.place_mode:
+            s += f"   [click to place {self.place_mode}]"
+        self.hover.SetLabel(s)
+
+    def _pad_at(self, x, y, layer):
+        nets = set(self._checked_nets())
+        from matplotlib.path import Path
+        for p in self.snap.pads:
+            if p.net not in nets or layer not in p.polys:
+                continue
+            for poly in p.polys[layer]:
+                if Path(np.asarray(poly[0])).contains_point((x, y)):
+                    return p
+        return None
+
+    def on_click(self, evt):
+        if evt.inaxes is None or not self.fig.axes or evt.inaxes is not self.fig.axes[0] or evt.button != 1:
+            return
+        if self.toolbar.mode:   # pan/zoom active
+            return
+        x, y = evt.xdata, evt.ydata
+        layer = self.layer.GetStringSelection()
+        if self.place_mode:
+            src = self.place_mode == "source"
+            tot_s = sum(c.current for c in self.contacts if c.current > 0)
+            tot_k = -sum(c.current for c in self.contacts if c.current < 0)
+            if src:
+                cur = 1.0 if tot_s == 0 else max(1.0, round(tot_s / max(1, sum(1 for c in self.contacts if c.current > 0))))
+            else:
+                cur = -(tot_s - tot_k) if tot_s - tot_k > 0 else -1.0
+            pad = self._pad_at(x, y, layer)
+            if pad is not None:
+                c = Contact(pad.label, cur, list(pad.polys.keys()), pad.x, pad.y, 1.0, pad.polys)
+            else:
+                k = sum(1 for c in self.contacts if (c.current > 0) == src) + 1
+                c = Contact(f"{'S' if src else 'K'}{k}", cur, [layer], x, y, float(self.c_dia.GetValue() or 1.0))
+            self.contacts.append(c)
+            self._refresh_contacts(select=len(self.contacts) - 1)
+            self.result = None if False else self.result
+            self.redraw()
+            return
+        if self.result is not None and layer in self.result.layers and self.result.value_at(layer, x, y):
+            self.probes.append({"x": x, "y": y, "layer": layer})
+            self._refresh_probes()
+            self.redraw()
+
+    # ------------------------------------------------------------------ contacts
+    def on_place_mode(self, mode):
+        b = self.b_src if mode == "source" else self.b_snk
+        other = self.b_snk if mode == "source" else self.b_src
+        if b.GetValue():
+            other.SetValue(False)
+            self.place_mode = mode
+            if self.toolbar.mode:
+                # leave pan/zoom
+                if "pan" in str(self.toolbar.mode).lower():
+                    self.toolbar.pan()
+                else:
+                    self.toolbar.zoom()
+        else:
+            self.place_mode = None
+
+    def _refresh_contacts(self, select=None):
+        self.clist.DeleteAllItems()
+        for i, c in enumerate(self.contacts):
+            self.clist.InsertItem(i, c.name)
+            self.clist.SetItem(i, 1, f"{c.current:+.4g}")
+            self.clist.SetItem(i, 2, "/".join(c.layers) if len(c.layers) <= 2 else f"{len(c.layers)} layers")
+            self.clist.SetItem(i, 3, "pad" if c.polys else f"{c.diameter:g}")
+            self.clist.SetItem(i, 4, c.mode[:5])
+            self.clist.SetItemTextColour(i, WARN_R if c.current > 0 else wx.Colour(90, 160, 255))
+        if select is not None and 0 <= select < len(self.contacts):
+            self.clist.Select(select)
+        s = sum(c.current for c in self.contacts if c.current > 0)
+        k = -sum(c.current for c in self.contacts if c.current < 0)
+        if self.contacts:
+            ok = abs(s - k) <= 1e-9 * max(s, k, 1)
+            self.balance_lbl.SetLabel(f"Sources {s:.4g} A, sinks {k:.4g} A " + ("✓ balanced" if ok else "✗ unbalanced – use Match totals"))
+            self.balance_lbl.SetForegroundColour(OK_G if ok else WARN_Y)
+        else:
+            self.balance_lbl.SetLabel("No contacts yet")
+
+    def _sel_contact(self):
+        i = self.clist.GetFirstSelected()
+        return i if 0 <= i < len(self.contacts) else None
+
+    def on_contact_sel(self, evt):
+        i = self._sel_contact()
+        if i is None:
+            return
+        c = self.contacts[i]
+        self.c_cur.SetValue(c.current)
+        self.c_dia.SetValue(c.diameter)
+        if c.layers and c.layers[0] in self.snap.layer_names():
+            self.c_layer.SetSelection(self.snap.layer_names().index(c.layers[0]))
+        self.c_mode.SetSelection(0 if c.mode == "equipotential" else 1)
+
+    def on_contact_edit(self, evt):
+        i = self._sel_contact()
+        if i is None:
+            return
+        c = self.contacts[i]
+        c.current = float(self.c_cur.GetValue())
+        if not c.polys:
+            c.diameter = float(self.c_dia.GetValue())
+            ln = self.c_layer.GetStringSelection()
+            if ln:
+                c.layers = [ln]
+        c.mode = self.c_mode.GetStringSelection() or "equipotential"
+        self._refresh_contacts(select=i)
+        self.redraw()
+
+    def on_match(self, evt):
+        match_totals(self.contacts, "sources")
+        self._refresh_contacts(select=self._sel_contact())
+        self.redraw()
+
+    def on_remove_contact(self, evt):
+        i = self._sel_contact()
+        if i is not None:
+            del self.contacts[i]
+            self._refresh_contacts()
+            self.redraw()
+
+    def on_clear_contacts(self, evt):
+        self.contacts = []
+        self._refresh_contacts()
+        self.redraw()
+
+    def on_add_selection(self, evt):
+        try:
+            nets = self._checked_nets()
+            new = self.hooks.selection_contacts(nets[0] if len(nets) == 1 else None)
+        except Exception as ex:
+            wx.MessageBox(f"Could not read the KiCad selection:\n{ex}", "KiCad selection", wx.ICON_ERROR)
+            return
+        if not new:
+            wx.MessageBox("Nothing usable is selected in the PCB editor (select pads, footprints or vias).",
+                          "KiCad selection")
+            return
+        for c in new:
+            if c.current == 0:
+                c.current = 1.0 if not any(x.current > 0 for x in self.contacts) else -1.0
+            self.contacts.append(c)
+        self._refresh_contacts(select=len(self.contacts) - 1)
+        self.redraw()
+
+    # ------------------------------------------------------------------ solve
+    def _settings(self):
+        st = Settings(**{k: v for k, v in self.st.to_dict().items()})
+        st.default_copper_um = float(self.um.GetValue())
+        st.temperature_c = float(self.temp.GetValue())
+        st.plating_um = float(self.plating.GetValue())
+        st.use_stackup_thickness = self.use_stackup.GetValue()
+        r = RESOLUTIONS[self.res.GetSelection()]
+        if r == "Auto":
+            nets = self._checked_nets()
+            bb = self.snap.filter_nets(nets).bbox()
+            nl = max(1, len(self._active_layers()))
+            area = (bb[2] - bb[0] + 2) * (bb[3] - bb[1] + 2) * nl
+            h = math.sqrt(area / 3.0e6)
+            choices = [0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.35, 0.5, 0.75, 1.0]
+            st.cell_mm = next((c for c in choices if c >= h), 1.0)
+        else:
+            st.cell_mm = float(r)
+        return st
+
+    def on_solve(self, evt):
+        if self.busy:
+            return
+        nets = self._checked_nets()
+        if not nets:
+            wx.MessageBox("Select at least one net.", "Solve"); return
+        st = self._settings()
+        contacts = [Contact(**c.__dict__) for c in self.contacts]
+        self.busy = True
+        self.b_solve.Disable()
+        self.status_lbl.SetLabel(f"Solving at {st.cell_mm} mm…"); self.status_lbl.SetForegroundColour(ACCENT)
+        self.SetStatusText("Solving…")
+
+        def work():
+            try:
+                res = solve(self.snap, nets, contacts, st,
+                            progress=lambda m: wx.CallAfter(self.SetStatusText, m))
+                wx.CallAfter(self._done, res, None)
+            except SolveError as ex:
+                wx.CallAfter(self._done, None, str(ex))
+            except Exception as ex:
+                wx.CallAfter(self._done, None, f"{type(ex).__name__}: {ex}\n{traceback.format_exc()}")
+        threading.Thread(target=work, daemon=True).start()
+
+    def _done(self, res, err):
+        self.busy = False
+        self.b_solve.Enable()
+        if err:
+            self.status_lbl.SetLabel("Solve failed – see message"); self.status_lbl.SetForegroundColour(WARN_R)
+            self.SetStatusText("Error")
+            wx.MessageBox(err, "Cannot solve", wx.ICON_ERROR)
+            return
+        self.result = res
+        self.probes = [p for p in self.probes if p["layer"] in res.layers]
+        t = res.totals; i = res.info
+        self.status_lbl.SetLabel(f"Solved {i['n_unknowns']:,} unknowns at {res.grid.h} mm in {i['t_total_s']:.1f} s ({i['method']})")
+        self.status_lbl.SetForegroundColour(OK_G)
+        lines = [f"Total current   {t['current_a']:.4g} A",
+                 f"Total ΔV        {t['delta_v'] * 1e3:.4g} mV",
+                 f"Total R (ΔV/I)  {t['r_eff_ohm'] * 1e3:.4g} mΩ",
+                 f"Total power     {t['power_w'] * 1e3:.4g} mW",
+                 f"Peak |J|        {t['j_peak_amm2']:.4g} A/mm²  ({t.get('j_peak_layer', '')})",
+                 f"Peak K          {t['k_peak_amm']:.4g} A/mm",
+                 "Contacts:"] + [f"  {c.name:<16}{c.current:+8.3g} A {c.voltage * 1e3:9.4g} mV" for c in res.contacts]
+        if res.vias:
+            lines += ["Top vias:"] + [f"  {v.ref or v.kind:<8}({v.x:.1f},{v.y:.1f}) {v.current:.3g} A" for v in res.vias[:5]]
+        self.results.SetValue("\n".join(lines))
+        jw = [w for w in res.warnings if w.startswith(("DANGER", "CAUTION"))]
+        other = [w for w in res.warnings if w not in jw]
+        self.warn_lbl.SetLabel("\n".join(jw + other))
+        self.warn_lbl.SetForegroundColour(WARN_R if any(w.startswith("DANGER") for w in jw) else WARN_Y)
+        self.warn_lbl.Wrap(max(200, self._side.GetClientSize().width - 24))
+        self._side.Layout(); self._side.FitInside()
+        self.SetStatusText("Done")
+        self._refresh_probes()
+        self.redraw(keep_view=True)
+
+    # ------------------------------------------------------------------ probes
+    def _refresh_probes(self):
+        self.plist.DeleteAllItems()
+        for k, p in enumerate(self.probes):
+            r = self.result.value_at(p["layer"], p["x"], p["y"]) if self.result else {}
+            self.plist.InsertItem(k, f"P{k + 1}")
+            self.plist.SetItem(k, 1, p["layer"])
+            self.plist.SetItem(k, 2, f"{p['x']:.2f},{p['y']:.2f}")
+            self.plist.SetItem(k, 3, f"{r.get('drop_mv', float('nan')):.4g}")
+            self.plist.SetItem(k, 4, f"{r.get('j', float('nan')):.4g}")
+
+    def on_clear_probes(self, evt):
+        self.probes = []
+        self._refresh_probes()
+        self.redraw()
+
+    # ------------------------------------------------------------------ export
+    def _need_result(self):
+        if self.result is None:
+            wx.MessageBox("Solve first.", "Export")
+            return False
+        return True
+
+    def _ask(self, msg, default, wildcard):
+        d = os.path.dirname(self.snap.source) if self.snap.source else os.getcwd()
+        with wx.FileDialog(self, msg, defaultDir=d, defaultFile=default, wildcard=wildcard,
+                           style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) as dlg:
+            return dlg.GetPath() if dlg.ShowModal() == wx.ID_OK else None
+
+    def _base(self):
+        return os.path.splitext(self.snap.name)[0] + "_" + "_".join(n.strip("/").replace("/", "_") for n in self.result.nets)
+
+    def on_export_png(self, evt):
+        if not self._need_result():
+            return
+        layer = self.layer.GetStringSelection(); q = self._q()
+        path = self._ask("Export heat map", f"{self._base()}_{q}_{layer.replace('.', '_')}.png", "PNG (*.png)|*.png")
+        if path:
+            light = self.cb_light.GetValue()
+            report.render_figure(self.result, layer, q, path, theme="light" if light else "dark",
+                                 palette=self.pal.GetStringSelection(), log=self.scale.GetSelection() == 1,
+                                 contacts=self.contacts, probes=[p for p in self.probes if p["layer"] == layer],
+                                 board_name=self.snap.name, arrows=self.cb_arrows.GetValue(), dpi=300 if light else 200)
+            self.SetStatusText(f"Saved {path}")
+
+    def on_export_csv(self, evt):
+        if self._need_result():
+            path = self._ask("Export grid CSV", self._base() + "_grid.csv", "CSV (*.csv)|*.csv")
+            if path:
+                report.write_grid_csv(self.result, path); self.SetStatusText(f"Saved {path}")
+
+    def on_export_report(self, evt):
+        if self._need_result():
+            path = self._ask("Export data report (TXT + JSON)", self._base() + "_report.txt", "Text (*.txt)|*.txt")
+            if path:
+                report.write_report(self.result, os.path.splitext(path)[0], self.contacts, self.snap.name)
+                self.SetStatusText(f"Saved {path} and .json")
+
+    def on_export_probes(self, evt):
+        if self._need_result():
+            path = self._ask("Export probe report", self._base() + "_probes.csv", "CSV (*.csv)|*.csv")
+            if path:
+                report.write_probe_report(self.result, self.probes, path); self.SetStatusText(f"Saved {path}")
+
+    def on_overlay(self, evt):
+        if self._need_result():
+            try:
+                msg = self.hooks.overlay(self.result, self.layer.GetStringSelection(), self._q(),
+                                         self.scale.GetSelection() == 1, self.pal.GetStringSelection())
+                self.SetStatusText(msg or "Overlay placed")
+            except Exception as ex:
+                wx.MessageBox(f"Overlay failed:\n{ex}\n{traceback.format_exc()}", "Overlay", wx.ICON_ERROR)
+
+    def on_remove_overlay(self, evt):
+        try:
+            n = self.hooks.remove_overlay()
+            self.SetStatusText(f"Removed {n} overlay item(s)")
+        except Exception as ex:
+            wx.MessageBox(f"Remove failed:\n{ex}", "Overlay", wx.ICON_ERROR)
+
+    # ------------------------------------------------------------------ misc
+    def on_oz(self, evt):
+        self.um.SetValue(round(physics.oz_to_um(self.oz.GetValue()), 1))
+
+    def on_um(self, evt):
+        self.oz.SetValue(round(physics.um_to_oz(self.um.GetValue()), 3))
+
+    def on_close(self, evt):
+        self.Destroy()
+
+
+def run_viewer(snap, contacts=None, nets=None, settings=None, board=None, hooks=None, block=None):
+    """Open the viewer. Creates a wx.App (and runs the main loop) when none exists (standalone)."""
+    app = wx.GetApp()
+    own = app is None
+    if own:
+        app = wx.App(False)
+    if not nets:
+        # guess: the net with the most zone fills
+        st = snap.net_stats()
+        if contacts:
+            pass
+        nets = []
+    frame = ViewerFrame(snap, contacts, nets, settings, board, hooks)
+    frame.Show()
+    if own if block is None else block:
+        app.MainLoop()
+    return frame

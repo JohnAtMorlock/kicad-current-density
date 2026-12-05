@@ -1,0 +1,10 @@
+** Drc report for ex4_battery_power_path.kicad_pcb **
+** Created on 2026-12-05T01:43:53-0700 **
+
+** Found 0 DRC violations **
+
+** Found 0 unconnected pads **
+
+** Found 0 Footprint errors **
+
+** End of Report **

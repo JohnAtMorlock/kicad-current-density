@@ -1,0 +1,22 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "com.weeklyjohn.kicad-current-density",
+  "name": "KiCad Current Density (IPC)",
+  "description": "2.5-D DC current-density and IR-drop analysis of tracks, zone fills and vias.",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.9"
+  },
+  "actions": [
+    {
+      "identifier": "kcd.open",
+      "name": "Current Density / IR Drop (IPC)",
+      "description": "Open the current-density viewer for the board (uses the current selection for contacts)",
+      "show-button": true,
+      "scopes": ["pcb"],
+      "entrypoint": "ipc_main.py",
+      "icons-light": ["icon.png", "icon@2x.png"],
+      "icons-dark": ["icon.png", "icon@2x.png"]
+    }
+  ]
+}

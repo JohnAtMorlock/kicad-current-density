@@ -1,0 +1,346 @@
+"""Figures and data exports (no wx dependency; uses matplotlib Agg when headless)."""
+from __future__ import annotations
+
+import csv
+import datetime as _dt
+import json
+import math
+from typing import Dict, List, Optional, Sequence
+
+import numpy as np
+
+from . import physics, __version__
+
+QUANTITIES = {
+    "drop": ("Voltage drop", "mV"),
+    "j": ("|J| current density", "A/mm²"),
+    "k": ("Current per width", "A/mm"),
+    "p": ("Power density", "W/cm²"),
+    "copper": ("Copper coverage", ""),
+}
+PALETTES = ["Red-hot / blue-cold", "White-hot", "Black-hot", "Monochrome red", "Viridis (print-safe)"]
+
+THEMES = {
+    "dark": {"bg": "#1b1d21", "ax": "#23262b", "fg": "#e6e6e6", "grid": "#3a3f47", "ghost": "#4a4f57",
+             "src": "#ff5a4f", "snk": "#4fa3ff", "probe": "#ffd84f"},
+    "light": {"bg": "#ffffff", "ax": "#ffffff", "fg": "#111111", "grid": "#d0d0d0", "ghost": "#d9d9d9",
+              "src": "#c0141b", "snk": "#0b4fa8", "probe": "#222222"},
+}
+
+
+def colormap(name: str, theme: str = "dark"):
+    from matplotlib.colors import LinearSegmentedColormap
+    import matplotlib
+    if name.startswith("Red-hot"):
+        return LinearSegmentedColormap.from_list(
+            "kcd_rhbc", ["#0a2a8c", "#1f6fd1", "#36b6e0", "#7fd8a0", "#f2e35b", "#f39237", "#d7301f", "#8b0000"])
+    if name == "White-hot":
+        return LinearSegmentedColormap.from_list("kcd_wh", ["#000000", "#5a5a5a", "#ffffff"])
+    if name == "Black-hot":
+        return LinearSegmentedColormap.from_list("kcd_bh", ["#ffffff", "#8a8a8a", "#000000"])
+    if name == "Monochrome red":
+        if theme == "light":
+            return LinearSegmentedColormap.from_list("kcd_mr", ["#fff0f0", "#f08080", "#c00000", "#500000"])
+        return LinearSegmentedColormap.from_list("kcd_mr", ["#200000", "#8b0000", "#ff2020", "#ffc0c0"])
+    return matplotlib.colormaps["viridis"]
+
+
+def field(result, layer: str, q: str) -> np.ndarray:
+    if q == "drop":
+        return result.drop_mv(layer)
+    if q == "j":
+        return result.j_amm2[layer]
+    if q == "k":
+        return result.k_amm[layer]
+    if q == "p":
+        return result.p_wmm2[layer] * 100.0      # W/mm^2 -> W/cm^2
+    if q == "copper":
+        c = result.coverage[layer].copy()
+        c[c < result.settings.min_coverage] = np.nan
+        return c
+    raise KeyError(q)
+
+
+def color_limits(arr: np.ndarray, log: bool, q: str):
+    v = arr[np.isfinite(arr)]
+    if v.size == 0:
+        return 0.0, 1.0
+    if log:
+        pos = v[v > 0]
+        if pos.size == 0:
+            return 1e-6, 1.0
+        lo = max(float(np.percentile(pos, 1)), float(pos.max()) * 1e-4)
+        return lo, float(pos.max())
+    lo = 0.0 if q in ("j", "k", "p", "drop") else float(v.min())
+    return lo, float(v.max()) if v.max() > lo else lo + 1e-12
+
+
+def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="dark", contacts=(), probes=(),
+             ghost=True, arrows=False, vias=True, cax=None, fig=None, fontsize=8, vlim=None, rulers=True,
+             interpolation="nearest"):
+    """Draw one map into `ax` (+ colorbar into cax). Returns the AxesImage."""
+    from matplotlib.colors import LogNorm, Normalize
+    import matplotlib.patches as mpatches
+    T = THEMES[theme]
+    g = result.grid
+    ax.set_facecolor(T["ax"])
+    if ghost:
+        # all solved copper (any layer) as faint background, current layer slightly stronger
+        anyc = np.zeros((g.ny, g.nx))
+        for ln in result.layers:
+            anyc = np.maximum(anyc, (result.coverage[ln] > 0.3) * 0.5)
+        anyc = np.maximum(anyc, (result.coverage[layer] > 0.3) * 1.0)
+        from matplotlib.colors import ListedColormap
+        gm = np.where(anyc > 0, anyc, np.nan)
+        ax.imshow(gm, extent=g.extent, cmap=ListedColormap([T["ghost"]]), vmin=0, vmax=1, alpha=0.9,
+                  interpolation="nearest", zorder=1)
+    arr = field(result, layer, q)
+    lo, hi = vlim if vlim else color_limits(arr, log, q)
+    norm = LogNorm(vmin=max(lo, 1e-12), vmax=max(hi, lo * 1.0001 + 1e-12)) if log else Normalize(vmin=lo, vmax=hi)
+    a2 = np.where(arr > 0, arr, np.nan) if log else arr
+    cm = colormap(palette, theme)
+    cm.set_bad(alpha=0.0)
+    im = ax.imshow(a2, extent=g.extent, cmap=cm, norm=norm, interpolation=interpolation, zorder=2)
+    if arrows and q in ("j", "k"):
+        step = max(1, int(max(g.nx, g.ny) / 45))
+        xs, ys = g.centers()
+        X, Y = np.meshgrid(xs[::step], ys[::step])
+        U = result.jx[layer][::step, ::step]; Vv = result.jy[layer][::step, ::step]
+        M = np.hypot(U, Vv)
+        ok = np.isfinite(M) & (M > np.nanmax(M) * 0.02) if np.isfinite(M).any() else np.zeros_like(M, bool)
+        ax.quiver(X[ok], Y[ok], (U / M)[ok], (Vv / M)[ok], color=T["fg"], alpha=0.55, scale=55, width=0.0018,
+                  zorder=4, angles="xy", scale_units="width")
+    if vias:
+        for v in result.vias:
+            if layer in v.layers:
+                ax.add_patch(mpatches.Circle((v.x, v.y), max(v.drill / 2, g.h * 0.6), fill=False, lw=0.5,
+                                             ec=T["fg"], alpha=0.6, zorder=5))
+    for c in contacts:
+        if layer not in c.layers and c.layers:
+            ls = ":"
+        else:
+            ls = "-"
+        col = T["src"] if c.current > 0 else T["snk"]
+        if c.polys:
+            for ln, pl in c.polys.items():
+                if ln != layer and layer in c.polys:
+                    continue
+                for poly in pl:
+                    ring = np.asarray(poly[0])
+                    ax.add_patch(mpatches.Polygon(ring, closed=True, fill=False, ec=col, lw=1.2, ls=ls, zorder=6))
+                break
+        else:
+            ax.add_patch(mpatches.Circle((c.x, c.y), c.diameter / 2, fill=False, ec=col, lw=1.4, ls=ls, zorder=6))
+        ax.annotate(f"{c.name}\n{c.current:+.3g} A", (c.x, c.y), xytext=(6, 6), textcoords="offset points",
+                    color=col, fontsize=fontsize * 0.85, zorder=7, fontweight="bold",
+                    bbox=dict(boxstyle="round,pad=0.15", fc=T["bg"], ec="none", alpha=0.7))
+    for k, p in enumerate(probes):
+        ax.plot([p["x"]], [p["y"]], marker="+", ms=8, mew=1.5, color=T["probe"], zorder=8)
+        ax.annotate(f"P{k + 1}", (p["x"], p["y"]), xytext=(4, -10), textcoords="offset points", color=T["probe"],
+                    fontsize=fontsize * 0.85, zorder=8)
+    ax.set_xlim(g.extent[0], g.extent[1]); ax.set_ylim(g.extent[2], g.extent[3])
+    ax.set_aspect("equal")
+    ax.tick_params(colors=T["fg"], labelsize=fontsize * 0.85)
+    for s in ax.spines.values():
+        s.set_color(T["grid"])
+    if rulers:
+        ax.set_xlabel("x [mm]", color=T["fg"], fontsize=fontsize)
+        ax.set_ylabel("y [mm]", color=T["fg"], fontsize=fontsize)
+        sx = ax.secondary_xaxis("top", functions=(lambda x: x / 0.0254, lambda m: m * 0.0254))
+        sy = ax.secondary_yaxis("right", functions=(lambda x: x / 0.0254, lambda m: m * 0.0254))
+        for s_ in (sx, sy):
+            s_.tick_params(colors=T["fg"], labelsize=fontsize * 0.75)
+        sx.set_xlabel("x [mil]", color=T["fg"], fontsize=fontsize * 0.85)
+        sy.set_ylabel("y [mil]", color=T["fg"], fontsize=fontsize * 0.85)
+    if cax is not None and fig is not None:
+        name, unit = QUANTITIES[q]
+        cb = fig.colorbar(im, cax=cax)
+        cb.set_label(f"{name} [{unit}]" if unit else name, color=T["fg"], fontsize=fontsize)
+        cb.ax.tick_params(colors=T["fg"], labelsize=fontsize * 0.8)
+        cb.outline.set_edgecolor(T["grid"])
+        cax.set_title(f"max\n{hi:.3g}", color=T["fg"], fontsize=fontsize * 0.75)
+        cax.text(0.5, -0.02, f"min\n{lo:.3g}", transform=cax.transAxes, ha="center", va="top", color=T["fg"],
+                 fontsize=fontsize * 0.75)
+    return im
+
+
+def scale_bar(ax, result, theme="light", fontsize=8):
+    """mm scale bar in the lower-left corner of the *visible* window."""
+    T = THEMES[theme]
+    xl = ax.get_xlim(); yl = ax.get_ylim()
+    span = abs(xl[1] - xl[0]); hspan = abs(yl[1] - yl[0])
+    nice = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]
+    L = max([n for n in nice if n <= span / 5] or [nice[0]])
+    x0 = min(xl) + span * 0.04
+    bottom = max(yl)
+    y0 = bottom - hspan * 0.10
+    ax.plot([x0, x0 + L], [y0, y0], color=T["fg"], lw=2.5, solid_capstyle="butt", zorder=9)
+    ax.text(x0 + L / 2, y0 - hspan * 0.02, f"{L:g} mm ({L / 0.0254:.0f} mil)", ha="center", va="bottom",
+            color=T["fg"], fontsize=fontsize * 0.85, zorder=9,
+            bbox=dict(boxstyle="round,pad=0.15", fc=T["bg"], ec="none", alpha=0.75))
+
+
+def metadata_lines(result, contacts=(), board_name="", layer=None, q=None) -> List[str]:
+    t = result.totals
+    st = result.settings
+    th = ", ".join(f"{ln} {result.thickness_mm[ln] * 1e3:.0f} µm ({physics.um_to_oz(result.thickness_mm[ln] * 1e3):.2f} oz)"
+                   for ln in result.layers)
+    lines = [
+        f"Board: {board_name}   Net(s): {', '.join(result.nets)}" + (f"   Layer shown: {layer}" if layer else ""),
+        f"I = {t['current_a']:.3g} A   ΔV = {t['delta_v'] * 1e3:.3g} mV   R = {t['r_eff_ohm'] * 1e3:.4g} mΩ   "
+        f"P = {t['power_w'] * 1e3:.3g} mW   peak |J| = {t['j_peak_amm2']:.3g} A/mm²",
+        f"Copper: {th}",
+        f"T = {st.temperature_c:g} °C  σ = {t['sigma_s_per_m']:.4g} S/m   via plating {st.plating_um:g} µm   "
+        f"grid {result.grid.h:g} mm, {result.info['n_unknowns']:,} unknowns   KiCad Current Density v{__version__}",
+    ]
+    return lines
+
+
+def render_figure(result, layer, q="j", path=None, theme="light", palette=PALETTES[0], log=False, contacts=(),
+                  probes=(), board_name="", title=None, width_mm=170.0, dpi=300, arrows=False, fontsize=8,
+                  height_mm=None, vlim=None, metadata=True, ghost=True, crop=None):
+    """Publication figure: map + colour bar + mm/mil rulers + scale bar + metadata block."""
+    import matplotlib
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    T = THEMES[theme]
+    g = result.grid
+    aspect = (g.ny * g.h) / (g.nx * g.h)
+    if crop:                                  # (x0, x1, y0, y1) in mm: zoom into a window of the board
+        aspect = (crop[3] - crop[2]) / (crop[1] - crop[0])
+    w_in = width_mm / 25.4
+    map_w = w_in * 0.78
+    meta_h = 0.75 if metadata else 0.0
+    h_in = height_mm / 25.4 if height_mm else min(max(map_w * aspect + 0.9 + meta_h, 2.4), 9.5)
+    fig = Figure(figsize=(w_in, h_in), dpi=dpi, facecolor=T["bg"])
+    FigureCanvasAgg(fig)
+    bottom = (meta_h + 0.45) / h_in
+    top = 1 - 0.55 / h_in - (0.2 / h_in if title else 0)
+    ax = fig.add_axes([0.08, bottom, 0.74, top - bottom])
+    cax = fig.add_axes([0.90, bottom + 0.05 * (top - bottom), 0.022, 0.85 * (top - bottom)])
+    draw_map(ax, result, layer, q, log, palette, theme, contacts, probes, cax=cax, fig=fig, fontsize=fontsize,
+             arrows=arrows, vlim=vlim, ghost=ghost)
+    if crop:
+        ax.set_xlim(crop[0], crop[1]); ax.set_ylim(crop[3], crop[2])
+    scale_bar(ax, result, theme, fontsize)
+    name, unit = QUANTITIES[q]
+    if title is None:
+        title = f"{name} – {layer}" + (" (log scale)" if log else "")
+    if title:
+        fig.text(0.08, 1 - 0.12 / h_in, title, color=T["fg"], fontsize=fontsize * 1.25, fontweight="bold", va="top")
+    if metadata:
+        lines = metadata_lines(result, contacts, board_name, layer, q)
+        fig.text(0.02, 0.03 / h_in * 2, "\n".join(lines), color=T["fg"], fontsize=fontsize * 0.82, va="bottom",
+                 family="DejaVu Sans", linespacing=1.35)
+    if path:
+        fig.savefig(path, dpi=dpi, facecolor=T["bg"])
+    return fig
+
+
+def overlay_rgba(result, layer, q="j", log=False, palette=PALETTES[0], alpha=0.85):
+    """RGBA uint8 image of one map (transparent where there is no copper) for the KiCad overlay."""
+    from matplotlib.colors import LogNorm, Normalize
+    arr = field(result, layer, q)
+    lo, hi = color_limits(arr, log, q)
+    norm = LogNorm(vmin=max(lo, 1e-12), vmax=hi) if log else Normalize(vmin=lo, vmax=hi)
+    cm = colormap(palette)
+    with np.errstate(invalid="ignore"):
+        rgba = cm(norm(np.where(np.isfinite(arr), np.maximum(arr, lo if log else -np.inf), lo)))
+    rgba[..., 3] = np.where(np.isfinite(arr), alpha, 0.0)
+    return (rgba * 255).astype(np.uint8), (lo, hi)
+
+
+# ----------------------------------------------------------------------
+def write_grid_csv(result, path, layers: Optional[Sequence[str]] = None):
+    xs, ys = result.grid.centers()
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["layer", "x_mm", "y_mm", "coverage", "v_V", "drop_mV", "J_A_per_mm2", "K_A_per_mm", "P_W_per_mm2"])
+        vmin = result.v_min()
+        for ln in (layers or result.layers):
+            V = result.voltage[ln]
+            jj, ii = np.nonzero(np.isfinite(V))
+            for j, i in zip(jj, ii):
+                w.writerow([ln, f"{xs[i]:.4f}", f"{ys[j]:.4f}", f"{result.coverage[ln][j, i]:.3f}", f"{V[j, i]:.7g}",
+                            f"{(V[j, i] - vmin) * 1e3:.6g}", f"{result.j_amm2[ln][j, i]:.5g}",
+                            f"{result.k_amm[ln][j, i]:.5g}", f"{result.p_wmm2[ln][j, i]:.5g}"])
+
+
+def report_dict(result, contacts=(), board_name="") -> dict:
+    t = {k: (float(v) if isinstance(v, (int, float, np.floating)) else v) for k, v in result.totals.items()}
+    return {
+        "tool": f"KiCad Current Density {__version__}",
+        "generated": _dt.datetime.now().isoformat(timespec="seconds"),
+        "board": board_name, "nets": result.nets, "layers": result.layers,
+        "thickness_um": {k: v * 1e3 for k, v in result.thickness_mm.items()},
+        "settings": result.settings.to_dict(),
+        "totals": t,
+        "contacts": [{"name": c.name, "current_a": c.current, "voltage_mv": c.voltage * 1e3, "layers": c.layers,
+                      "cells": c.n_cells} for c in result.contacts],
+        "vias": [{"x": v.x, "y": v.y, "kind": v.kind, "ref": v.ref, "drill_mm": v.drill, "layers": v.layers,
+                  "current_a": v.current, "r_barrel_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3}
+                 for v in result.vias if v.current > 1e-6][:200],
+        "hotspots": result.hotspots,
+        "warnings": result.warnings,
+        "info": {k: (float(v) if isinstance(v, (np.floating,)) else v) for k, v in result.info.items()},
+    }
+
+
+def write_report(result, path_base, contacts=(), board_name=""):
+    """Writes <base>.json and <base>.txt (general data report)."""
+    d = report_dict(result, contacts, board_name)
+    with open(path_base + ".json", "w") as f:
+        json.dump(d, f, indent=2, default=str)
+    t = d["totals"]
+    L = []
+    L.append(f"KiCad Current Density – data report ({d['generated']})")
+    L.append(f"Board: {board_name}")
+    L.append(f"Net(s): {', '.join(result.nets)}   Layers: {', '.join(result.layers)}")
+    L.append("")
+    L.append(f"Total current           {t['current_a']:.4g} A")
+    L.append(f"Voltage drop (src-snk)  {t['delta_v'] * 1e3:.4g} mV")
+    L.append(f"Resistance  ΔV/I        {t['r_eff_ohm'] * 1e3:.5g} mΩ")
+    L.append(f"Resistance  P/I²        {t['r_power_ohm'] * 1e3:.5g} mΩ")
+    L.append(f"Power dissipated        {t['power_w'] * 1e3:.4g} mW (planes {t['power_planes_w'] * 1e3:.4g}, vias {t['power_vias_w'] * 1e3:.4g})")
+    L.append(f"Peak |J| (excl. contacts) {t['j_peak_amm2']:.4g} A/mm² at {t.get('j_peak_layer', '?')} "
+             f"({t.get('j_peak_x', 0):.2f}, {t.get('j_peak_y', 0):.2f}) mm")
+    L.append(f"Peak current per width  {t['k_peak_amm']:.4g} A/mm")
+    L.append("")
+    L.append("Contacts:")
+    for c in d["contacts"]:
+        L.append(f"  {c['name']:<24} {c['current_a']:+9.4g} A   V = {c['voltage_mv']:9.4g} mV   {'/'.join(c['layers'])}")
+    L.append("")
+    L.append("Top via currents:")
+    for v in d["vias"][:15]:
+        L.append(f"  ({v['x']:7.2f},{v['y']:7.2f}) {v['kind']:<7} {v['ref']:<8} drill {v['drill_mm']:.2f} mm  "
+                 f"I = {v['current_a']:.3g} A  R = {v['r_barrel_mohm']:.3g} mΩ  P = {v['power_mw']:.3g} mW")
+    L.append("")
+    L.append("Hotspots (|J|):")
+    for hsp in result.hotspots:
+        L.append(f"  {hsp['j_amm2']:8.3g} A/mm²  {hsp['layer']:<8} ({hsp['x']:.2f}, {hsp['y']:.2f}) mm"
+                 + ("  [at contact edge]" if hsp["at_contact"] else ""))
+    L.append("")
+    L.append("Warnings:")
+    for w in result.warnings or ["none"]:
+        L.append("  " + w)
+    L.append("")
+    i = d["info"]
+    L.append(f"Solver: {i.get('method')} on {i.get('n_unknowns'):,} unknowns, grid {result.grid.nx}x{result.grid.ny} @ "
+             f"{result.grid.h} mm, residual {i.get('relative_residual', 0):.2e}, energy balance error "
+             f"{i.get('energy_balance_err', 0):.2e}, total {i.get('t_total_s', 0):.2f} s")
+    with open(path_base + ".txt", "w") as f:
+        f.write("\n".join(L) + "\n")
+    return "\n".join(L)
+
+
+def write_probe_report(result, probes, path):
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["probe", "layer", "x_mm", "y_mm", "x_mil", "y_mil", "V_mV_rel_ref", "drop_mV", "J_A_per_mm2",
+                    "K_A_per_mm", "P_W_per_cm2"])
+        for k, p in enumerate(probes):
+            r = result.value_at(p["layer"], p["x"], p["y"]) or {}
+            w.writerow([f"P{k + 1}", p["layer"], f"{p['x']:.3f}", f"{p['y']:.3f}", f"{p['x'] / 0.0254:.1f}",
+                        f"{p['y'] / 0.0254:.1f}", f"{r.get('v', float('nan')) * 1e3:.5g}",
+                        f"{r.get('drop_mv', float('nan')):.5g}", f"{r.get('j', float('nan')):.5g}",
+                        f"{r.get('k', float('nan')):.5g}", f"{r.get('p', float('nan')) * 100:.5g}"])

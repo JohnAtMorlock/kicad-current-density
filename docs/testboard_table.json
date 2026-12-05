@@ -1,0 +1,398 @@
+[
+  {
+    "test": "S0.25",
+    "desc": "0.25 mm trace",
+    "net": "T0_25",
+    "I_A": 1.0,
+    "cell_mm": 0.025,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 76.39893506239943,
+    "R_hand_mohm": 76.34817733990147,
+    "R_diff_pct": 0.06648190469824566,
+    "dV_plugin_mV": 76.39893506239943,
+    "dV_hand_mV": 76.34817733990147,
+    "P_mW": 76.39893506239943,
+    "J_peak_A_mm2": 114.28610799185219,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 114.28571428571428,
+    "crowding": 1.0000034449287067,
+    "hand_note": "rho*L/(w*t), L = 38 mm pad edge to pad edge",
+    "unknowns": 21601,
+    "solve_s": 0.0986410990008153,
+    "warnings": [
+      "DANGER: peak |J| 114.3 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "S0.5",
+    "desc": "0.5 mm trace",
+    "net": "T0_5",
+    "I_A": 2.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 38.22481713443954,
+    "R_hand_mohm": 38.174088669950734,
+    "R_diff_pct": 0.13288716576156379,
+    "dV_plugin_mV": 76.44963426887908,
+    "dV_hand_mV": 76.34817733990147,
+    "P_mW": 152.89926853775816,
+    "J_peak_A_mm2": 114.28606435734773,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 114.28571428571428,
+    "crowding": 1.0000030631267927,
+    "hand_note": "rho*L/(w*t), L = 38 mm pad edge to pad edge",
+    "unknowns": 9201,
+    "solve_s": 0.08233852000557818,
+    "warnings": [
+      "DANGER: peak |J| 114.3 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "S1",
+    "desc": "1 mm trace",
+    "net": "T1",
+    "I_A": 4.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 19.11240892555313,
+    "R_hand_mohm": 19.087044334975367,
+    "R_diff_pct": 0.13288904312587224,
+    "dV_plugin_mV": 76.44963570221252,
+    "dV_hand_mV": 76.34817733990147,
+    "P_mW": 305.7985428088501,
+    "J_peak_A_mm2": 114.28571522216181,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 114.28571428571428,
+    "crowding": 1.000000008193916,
+    "hand_note": "rho*L/(w*t), L = 38 mm pad edge to pad edge",
+    "unknowns": 16801,
+    "solve_s": 0.1715310190047603,
+    "warnings": [
+      "DANGER: peak |J| 114.3 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "S2",
+    "desc": "2 mm trace",
+    "net": "T2",
+    "I_A": 8.0,
+    "cell_mm": 0.1,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 9.56888660155972,
+    "R_hand_mohm": 9.543522167487684,
+    "R_diff_pct": 0.26577644633600794,
+    "dV_plugin_mV": 76.55109281247776,
+    "dV_hand_mV": 76.34817733990147,
+    "P_mW": 612.4087424998221,
+    "J_peak_A_mm2": 114.28571428643868,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 114.28571428571428,
+    "crowding": 1.0000000000063385,
+    "hand_note": "rho*L/(w*t), L = 38 mm pad edge to pad edge",
+    "unknowns": 8401,
+    "solve_s": 0.02337158500449732,
+    "warnings": [
+      "DANGER: peak |J| 114.3 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "S5",
+    "desc": "5 mm trace",
+    "net": "T5",
+    "I_A": 20.0,
+    "cell_mm": 0.1,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 3.8275546365258983,
+    "R_hand_mohm": 3.8174088669950734,
+    "R_diff_pct": 0.265776338985968,
+    "dV_plugin_mV": 76.55109273051796,
+    "dV_hand_mV": 76.34817733990147,
+    "P_mW": 1531.0218546103592,
+    "J_peak_A_mm2": 114.2857141643264,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 114.28571428571428,
+    "crowding": 0.999999998937856,
+    "hand_note": "rho*L/(w*t), L = 38 mm pad edge to pad edge",
+    "unknowns": 22045,
+    "solve_s": 0.34758127000532113,
+    "warnings": [
+      "DANGER: peak |J| 114.3 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "NECK",
+    "desc": "2 mm trace, 0.5 mm x 4 mm neck",
+    "net": "NECK",
+    "I_A": 3.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 12.406278734494554,
+    "R_hand_mohm": 12.054975369458127,
+    "R_diff_pct": 2.9141773771390156,
+    "dV_plugin_mV": 37.21883620348367,
+    "dV_hand_mV": 36.16492610837438,
+    "P_mW": 111.656508610451,
+    "J_peak_A_mm2": 220.60161648432236,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 171.42857142857142,
+    "crowding": 1.286842762825214,
+    "hand_note": "32 mm at 2 mm + 4 mm at 0.5 mm",
+    "unknowns": 29601,
+    "solve_s": 0.577007831998344,
+    "warnings": [
+      "DANGER: peak |J| 220.6 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "CORNER",
+    "desc": "2 mm trace, 90 degree corner",
+    "net": "CORNER",
+    "I_A": 3.0,
+    "cell_mm": 0.1,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 9.351488333856135,
+    "R_hand_mohm": 9.322514285714284,
+    "R_diff_pct": 0.31079650032019845,
+    "dV_plugin_mV": 28.054465001568406,
+    "dV_hand_mV": 27.967542857142856,
+    "P_mW": 84.16339500470521,
+    "J_peak_A_mm2": 111.44949663644366,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 42.857142857142854,
+    "crowding": 2.6004882548503523,
+    "hand_note": "36 mm at 2 mm + corner square counted as 0.56",
+    "unknowns": 8384,
+    "solve_s": 0.038955338997766376,
+    "warnings": [
+      "DANGER: peak |J| 111.4 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "STEP",
+    "desc": "3 mm to 1 mm width step",
+    "net": "STEP",
+    "I_A": 3.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 9.18033084714132,
+    "R_hand_mohm": 9.041231527093595,
+    "R_diff_pct": 1.5384997014056268,
+    "dV_plugin_mV": 27.540992541423964,
+    "dV_hand_mV": 27.123694581280784,
+    "P_mW": 82.6229776242719,
+    "J_peak_A_mm2": 135.9586143881721,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 85.71428571428571,
+    "crowding": 1.5861838345286745,
+    "hand_note": "27 mm at 3 mm + 9 mm at 1 mm",
+    "unknowns": 39601,
+    "solve_s": 0.13333304499974474,
+    "warnings": [
+      "DANGER: peak |J| 136.0 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "ZONE10",
+    "desc": "10 mm wide zone, 98 mm long",
+    "net": "ZONE10",
+    "I_A": 20.0,
+    "cell_mm": 0.1,
+    "layers": [
+      "F.Cu"
+    ],
+    "R_plugin_mohm": 4.3247720466823445,
+    "R_hand_mohm": 4.319699507389163,
+    "R_diff_pct": 0.11742805916257204,
+    "dV_plugin_mV": 86.49544093364689,
+    "dV_hand_mV": 86.39399014778324,
+    "P_mW": 1729.908818672938,
+    "J_peak_A_mm2": 57.14285255228612,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 57.14285714285714,
+    "crowding": 0.9999999196650072,
+    "hand_note": "zone as a 10 mm wide trace, L = 86 mm",
+    "unknowns": 98001,
+    "solve_s": 0.4403149689969723,
+    "warnings": [
+      "DANGER: peak |J| 57.1 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ]
+  },
+  {
+    "test": "VIA1",
+    "desc": "1 via per end, F.Cu-B.Cu",
+    "net": "VIA1",
+    "I_A": 4.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu",
+      "In1.Cu",
+      "In2.Cu",
+      "B.Cu"
+    ],
+    "R_plugin_mohm": 10.939995466925177,
+    "R_hand_mohm": 10.584330331948191,
+    "R_diff_pct": 3.360298893010083,
+    "dV_plugin_mV": 43.75998186770071,
+    "dV_hand_mV": 42.337321327792765,
+    "P_mW": 175.03992747080284,
+    "J_peak_A_mm2": 76.10127176515627,
+    "J_peak_layer": "F.Cu",
+    "J_nominal_A_mm2": 22.857142857142854,
+    "crowding": 3.329430639725587,
+    "hand_note": "F: 28 mm/5 mm sq + B.Cu 52 mm/5 mm sq + 2 x R_via/1; R_via = 1.274 mOhm",
+    "unknowns": 209361,
+    "solve_s": 1.1822342109953752,
+    "warnings": [
+      "DANGER: peak |J| 76.1 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ],
+    "R_hand_refined_mohm": 10.584330331948191,
+    "R_refined_diff_pct": 3.360298893010083,
+    "n_vias_total": 2,
+    "via_I_max_A": 3.9999980705922784,
+    "via_I_ideal_A": 4.0,
+    "via_I_ratio": 0.9999995176480696,
+    "via_R_barrel_mohm": 1.273840042821387,
+    "via_R_barrel_hand_mohm": 1.2738400428213867,
+    "via_drop_plugin_mV": 10.190720342571096,
+    "via_drop_hand_mV": 10.190720342571094,
+    "via_drop_worst_end_mV": 5.095357713528733,
+    "via_J_max_A_mm2": 185.19838990336157
+  },
+  {
+    "test": "VIA4",
+    "desc": "2x2 vias per end, F.Cu-B.Cu",
+    "net": "VIA4",
+    "I_A": 4.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu",
+      "In1.Cu",
+      "In2.Cu",
+      "B.Cu"
+    ],
+    "R_plugin_mohm": 8.543429194581973,
+    "R_hand_mohm": 8.673570267716112,
+    "R_diff_pct": -1.5004325683338982,
+    "dV_plugin_mV": 34.17371677832789,
+    "dV_hand_mV": 34.69428107086445,
+    "P_mW": 136.69486711331157,
+    "J_peak_A_mm2": 43.76311289691559,
+    "J_peak_layer": "B.Cu",
+    "J_nominal_A_mm2": 22.857142857142854,
+    "crowding": 1.9146361892400572,
+    "hand_note": "F: 28 mm/5 mm sq + B.Cu 52 mm/5 mm sq + 2 x R_via/4; R_via = 1.274 mOhm",
+    "unknowns": 210873,
+    "solve_s": 1.079258232995926,
+    "warnings": [
+      "DANGER: peak |J| 43.8 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ],
+    "R_hand_refined_mohm": 8.573112139637294,
+    "R_refined_diff_pct": -0.34623301983981447,
+    "n_vias_total": 8,
+    "via_I_max_A": 0.9999996277664519,
+    "via_I_ideal_A": 1.0,
+    "via_I_ratio": 0.9999996277664519,
+    "via_R_barrel_mohm": 1.273840042821387,
+    "via_R_barrel_hand_mohm": 1.2738400428213867,
+    "via_drop_plugin_mV": 2.547680085642774,
+    "via_drop_hand_mV": 2.5476800856427735,
+    "via_drop_worst_end_mV": 1.273839568655388,
+    "via_J_max_A_mm2": 46.299602574279625
+  },
+  {
+    "test": "VIA25",
+    "desc": "5x5 vias per end, F.Cu-B.Cu",
+    "net": "VIA25",
+    "I_A": 4.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu",
+      "In1.Cu",
+      "In2.Cu",
+      "B.Cu"
+    ],
+    "R_plugin_mohm": 7.571389181718885,
+    "R_hand_mohm": 8.13855744973113,
+    "R_diff_pct": -6.968904151816002,
+    "dV_plugin_mV": 30.28555672687554,
+    "dV_hand_mV": 32.55422979892452,
+    "P_mW": 121.14222690750216,
+    "J_peak_A_mm2": 31.452661749085713,
+    "J_peak_layer": "B.Cu",
+    "J_nominal_A_mm2": 22.857142857142854,
+    "crowding": 1.3760539515225,
+    "hand_note": "F: 28 mm/5 mm sq + B.Cu 52 mm/5 mm sq + 2 x R_via/25; R_via = 1.274 mOhm",
+    "unknowns": 221457,
+    "solve_s": 1.2216658349934733,
+    "warnings": [
+      "DANGER: peak |J| 31.5 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ],
+    "R_hand_refined_mohm": 7.870669108187616,
+    "R_refined_diff_pct": -3.80247120486108,
+    "n_vias_total": 50,
+    "via_I_max_A": 0.22037630437161565,
+    "via_I_ideal_A": 0.16,
+    "via_I_ratio": 1.3773519023225977,
+    "via_R_barrel_mohm": 1.273840042821387,
+    "via_R_barrel_hand_mohm": 1.2738400428213867,
+    "via_drop_plugin_mV": 0.4076288137028438,
+    "via_drop_hand_mV": 0.40762881370284376,
+    "via_drop_worst_end_mV": 0.28072416099755787,
+    "via_J_max_A_mm2": 10.203339107219405
+  },
+  {
+    "test": "VIA4B",
+    "desc": "2x2 blind vias per end, F.Cu-In1.Cu",
+    "net": "VIA4B",
+    "I_A": 4.0,
+    "cell_mm": 0.05,
+    "layers": [
+      "F.Cu",
+      "In1.Cu"
+    ],
+    "R_plugin_mohm": 13.142808532108747,
+    "R_hand_mohm": 13.352551599595104,
+    "R_diff_pct": -1.570808889386488,
+    "dV_plugin_mV": 52.57123412843499,
+    "dV_hand_mV": 53.41020639838042,
+    "P_mW": 210.28493651373995,
+    "J_peak_A_mm2": 89.83642410863978,
+    "J_peak_layer": "In1.Cu",
+    "J_nominal_A_mm2": 45.71428571428571,
+    "crowding": 1.9651717773764954,
+    "hand_note": "F: 28 mm/5 mm sq + In1 17.5 um 52 mm/5 mm sq + 2 x R_via/4; R_via = 0.184 mOhm",
+    "unknowns": 208873,
+    "solve_s": 1.0573825860046782,
+    "warnings": [
+      "DANGER: peak |J| 89.8 A/mm^2 > 30 A/mm^2. Estimated current density is very high for this copper thickness. Risk of excessive heating."
+    ],
+    "R_hand_refined_mohm": 13.201864407476878,
+    "R_refined_diff_pct": -0.4473298130125092,
+    "n_vias_total": 8,
+    "via_I_max_A": 1.1810788274766313,
+    "via_I_ideal_A": 1.0,
+    "via_I_ratio": 1.1810788274766313,
+    "via_R_barrel_mohm": 0.18415738638232512,
+    "via_R_barrel_hand_mohm": 0.18415738638232512,
+    "via_drop_plugin_mV": 0.36831477276465024,
+    "via_drop_hand_mV": 0.36831477276465024,
+    "via_drop_worst_end_mV": 0.2175043899795975,
+    "via_J_max_A_mm2": 54.68350067609768
+  }
+]

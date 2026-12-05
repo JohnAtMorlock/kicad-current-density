@@ -1,0 +1,95 @@
+"""Command line interface.
+
+  python -m kicad_current_density nets  board.kicad_pcb
+  python -m kicad_current_density pads  board.kicad_pcb --net +5V
+  python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3=-5 --cell 0.1 --out results/
+  python -m kicad_current_density view  board.kicad_pcb [--net +5V -c ...]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from . import __version__
+
+
+def _settings(a):
+    from .solver import Settings
+    st = Settings(cell_mm=a.cell, temperature_c=a.temp, plating_um=a.plating, default_copper_um=a.copper_um,
+                  balance="normalize" if a.normalize else "error", solver=a.solver)
+    if a.ignore_stackup:
+        st.use_stackup_thickness = False
+    return st
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="kicad_current_density", description=f"KiCad Current Density {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for name in ("nets", "pads", "solve", "view", "snapshot"):
+        s = sub.add_parser(name)
+        s.add_argument("board")
+        s.add_argument("--net", action="append", default=[])
+        s.add_argument("-c", "--contact", action="append", default=[], help="U1.3=+5 | J1=-5 | @x,y,layer,dia=+2")
+        s.add_argument("--cell", type=float, default=0.1)
+        s.add_argument("--temp", type=float, default=25.0)
+        s.add_argument("--plating", type=float, default=25.0)
+        s.add_argument("--copper-um", type=float, default=35.0)
+        s.add_argument("--ignore-stackup", action="store_true")
+        s.add_argument("--normalize", action="store_true")
+        s.add_argument("--solver", default="auto")
+        s.add_argument("--refill", action="store_true", help="refill zones before analysis")
+        s.add_argument("--out", default=None)
+        s.add_argument("--theme", default="light")
+        s.add_argument("--quantities", default="j,drop")
+        s.add_argument("--log", action="store_true")
+        s.add_argument("--arrows", action="store_true")
+        s.add_argument("--json", action="store_true")
+    a = p.parse_args(argv)
+    from .loader import load
+    snap, board = load(a.board, a.net or None, a.refill)
+    if a.cmd == "snapshot":
+        out = a.out or os.path.splitext(os.path.basename(a.board))[0] + ".snapshot.json"
+        snap.save(out); print(out); return 0
+    if a.cmd == "nets":
+        st = snap.net_stats()
+        rows = sorted(st.items(), key=lambda kv: -(kv[1]["zones"] * 10000 + kv[1]["vias"] * 10 + kv[1]["tracks"]))
+        print(f"{'net':<28}{'zones':>6}{'tracks':>8}{'vias':>6}{'pads':>6}")
+        for n, d in rows:
+            print(f"{n:<28}{d['zones']:>6}{d['tracks']:>8}{d['vias']:>6}{d['pads']:>6}")
+        return 0
+    if a.cmd == "pads":
+        for pd in snap.pads:
+            print(f"{pd.label:<12}{pd.net:<20}({pd.x:8.3f},{pd.y:8.3f})  {'/'.join(pd.layers)}  drill={pd.drill:.2f}")
+        return 0
+    from .contacts import parse_spec
+    net = a.net[0] if a.net else None
+    contacts = [parse_spec(snap, c, net) for c in a.contact]
+    if a.cmd == "view":
+        from .viewer import run_viewer
+        run_viewer(snap, contacts=contacts, nets=a.net, settings=_settings(a), board=board)
+        return 0
+    from .solver import solve, SolveError
+    from . import report
+    try:
+        res = solve(snap, a.net, contacts, _settings(a), progress=lambda m: print("..", m, file=sys.stderr))
+    except SolveError as e:
+        print("ERROR:", e, file=sys.stderr); return 2
+    base = os.path.splitext(os.path.basename(a.board))[0]
+    out = a.out or "."
+    os.makedirs(out, exist_ok=True)
+    txt = report.write_report(res, os.path.join(out, base + "_report"), contacts, base)
+    print(txt)
+    for q in a.quantities.split(","):
+        for ln in res.layers:
+            if q == "j" and not (res.j_amm2[ln] > 0).any():
+                continue
+            fn = os.path.join(out, f"{base}_{q}_{ln.replace('.', '_')}.png")
+            report.render_figure(res, ln, q, fn, theme=a.theme, log=a.log, contacts=contacts, board_name=base,
+                                 arrows=a.arrows)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

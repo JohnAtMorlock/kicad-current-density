@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+gui-session/
+packages/
+results*/
+tmp.kicad_*
+*.lck
+*-backups/
+fp-info-cache
+*.kicad_prl
+*.history
+real_boards/
+*.AppImage
+*.log
+screenshots/

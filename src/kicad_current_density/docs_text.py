@@ -1,0 +1,62 @@
+"""Text for the in-app Help and Documentation panels."""
+
+HELP = """KiCad Current Density – quick help
+
+1. Pick the net(s) to analyse (e.g. a power rail and its pour). Use the filter box to search.
+2. Check copper: thickness comes from the board stackup when present; otherwise the default
+   (1 oz = 35 µm, editable in oz or µm). Set temperature and via plating.
+3. Place contacts:
+   • In KiCad: select pads / footprints / vias before launching (or press "Add KiCad selection").
+   • In this window: press "Place source" or "Place sink", then click on copper of the active layer.
+   Edit the current and diameter of the selected contact. Sources are +A, sinks are −A.
+   "Match totals" scales the sinks so they equal the sources.
+4. Press Solve. Results appear as heat maps; choose the map, layer, palette and linear/log scale.
+5. Hover to read values; click (with no placement mode active) to pin a probe.
+6. Export: heat-map PNG (dark UI or light print style, with colour bar, rulers and metadata),
+   grid CSV, data report (TXT + JSON) and probe report (CSV). In KiCad, "Overlay on board"
+   places the current map as an image on a User layer (remove it with "Remove overlay").
+
+Mouse: wheel = zoom, right-drag or toolbar = pan, Home = fit.
+"""
+
+DOCS = """KiCad Current Density – model, assumptions and limits
+
+PHYSICAL MODEL
+• Steady-state DC conduction in the copper:  J = −σ ∇V,  ∇·J = 0 away from contacts.
+• Each copper layer is a thin sheet of thickness t; sheet resistance R_s = 1/(σ t) [Ω/□].
+• Copper as built is read from KiCad: tracks (with width), arcs, the actual zone FILL polygons
+  (thermal reliefs, clearances and islands included), pads and graphic copper of the net.
+• Finite-volume discretisation on a square grid of size h: each cell has coverage f (supersampled);
+  cell sheet conductance g = f σ t; neighbour conductance G = 2 g1 g2 / (g1 + g2).
+• Vias and plated through-holes are vertical resistors between the layers they span:
+  R = L / (σ π (r_o² − r_i²)),  r_o = drill/2, r_i = r_o − plating thickness, L = layer spacing
+  from the stackup. Blind/buried/micro vias span only their layer pair.
+• Contacts: circular (diameter, default 1 mm) or pad-shaped. "Equipotential" contacts model a soldered
+  lead or terminal; "uniform" contacts inject current evenly over their area.
+• Sparse linear system (Kirchhoff current law) solved with SuperLU (direct) or AMG-preconditioned CG.
+
+CONDUCTIVITY
+• σ0 = 5.8×10⁷ S/m at 20 °C (ρ0 = 1.724×10⁻⁸ Ω·m, IACS annealed copper).
+• σ(T) = σ0 / (1 + α (T − 20)), α = 0.00393 /°C, T in °C (uniform; −50…100 °C).
+• 1 oz/ft² ≈ 35 µm (editable).
+
+OUTPUTS
+• Voltage drop map (mV above the lowest point), |J| in A/mm² (= sheet current / t), current per width
+  in A/mm, power density, per-via currents, contact voltages, total R (ΔV/I and P/I²), total power,
+  hotspots. Peak |J| excludes the cells under/adjacent to ideal contacts (their edges are singular).
+• Warnings: peak |J| > 15 A/mm² caution, > 30 A/mm² danger.
+
+ASSUMPTIONS & LIMITS
+• DC only: no skin/proximity effect, no inductance. No electro-thermal coupling (uniform temperature).
+• 2.5-D: current is uniform through each copper thickness; vias are 1-D resistors (no current crowding
+  inside the barrel, no via-in-pad fill unless 'filled' is set); plating thickness is a setting.
+• Grid error near features narrower than ~3 cells; sub-cell coverage reduces but does not remove it.
+  Run a convergence check (halve the cell size) for numbers you will rely on.
+• Solder, component leads, bus bars and wires are not modelled unless drawn as copper.
+• Unfilled or stale zone fills give wrong answers: refill zones (B) before solving.
+• Current-carrying capacity / temperature rise is a separate question: use IPC-2152 and thermal
+  analysis. A low |J| does not guarantee a safe design, and this tool is not a safety certification.
+
+Lineage: the physics and UI conventions follow John-Mark Phillips' single-layer browser tool
+TraceHeat (Sep 2026); this plugin extends it to real multilayer KiCad copper with vias.
+"""
