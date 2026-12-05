@@ -62,7 +62,7 @@ Download `kicad-current-density-dropin-1.0.0.zip` from the release, unzip it int
 
 | Package (release assets) | Runtime | KiCad | Status |
 |---|---|---|---|
-| `kicad-current-density-pcm-1.0.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested, see `docs/PCM_TEST.md` |
+| `kicad-current-density-pcm-1.0.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | **PCM install from the custom repository tested in KiCad 10.0.8** (not 9); see `docs/PCM_TEST.md` |
 | `kicad-current-density-dropin-1.0.0.zip` | both entries in one folder | 9 / 10 | **tested** in 9.0.2 and 10.0.8 |
 | `kicad-current-density-ipc-pcm-1.0.0.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built + schema-valid, **not run in KiCad yet** |
 
