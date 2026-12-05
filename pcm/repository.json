@@ -9,8 +9,8 @@
   },
   "packages": {
     "url": "https://raw.githubusercontent.com/JohnAtMorlock/kicad-current-density/main/pcm/packages.json",
-    "sha256": "d11dd1132e05725ed326bedeba71e49e08458088409eef7b12196b01a5e1a31b",
-    "update_timestamp": 1796461928,
-    "update_time_utc": "2026-12-05 09:12:08"
+    "sha256": "58d93833e0167f02496af78a2729a8805e2b1bbeea67822bbf827c6ec0d2aa4b",
+    "update_timestamp": 1796463672,
+    "update_time_utc": "2026-12-05 09:41:12"
   }
 }
