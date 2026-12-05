@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-05)
 - **Warnings use a mesh-robust |J| metric.** The DANGER (30 A/mm²) and CAUTION (15 A/mm²) banner is based on the
   maximum, over the solved copper, of |J| averaged over a disc of configurable radius (default 0.5 mm), not on the raw
   peak. Sharp inner corners are singularities: on the CORNER test, raw peak |J| roughly doubles as the grid is refined

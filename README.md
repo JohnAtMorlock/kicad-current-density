@@ -10,7 +10,7 @@ Pick two pads, set the current, press Solve, and the hot neck, the starved via o
 
 *The plugin window inside KiCad 10.0.8, solving the 5×5-via test on `examples/kcd_test_board`.*
 
-Version 1.1.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
+Version 1.2.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
 ## Features
 - **Copper as built:** track widths and arcs, the *filled* zone polygons (thermal reliefs, clearances, islands), pads,
@@ -47,7 +47,7 @@ Version 1.1.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 ![PCM](docs/screenshots/pcm_install_completed_kicad10.png)
 
 Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
-[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.1.0).
+[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.2.0).
 
 **If the repository does not appear after you add it.** *Manage… → +* fetches the URL at once. If that fetch is cancelled
 or fails, KiCad may close the dialog without adding the repository and without a clear error. Try adding the same URL
@@ -66,7 +66,7 @@ Put that object in the `pcm.repositories` array next to the official repository.
 Repositories dialog writes (it is `kicad.json`, not `kicad_common.json`).
 
 ### Option B: drop-in folder
-Download `kicad-current-density-dropin-1.1.0.zip` from the release and unzip it into KiCad's scripting plugins folder, then
+Download `kicad-current-density-dropin-1.2.0.zip` from the release and unzip it into KiCad's scripting plugins folder, then
 *Tools → External Plugins → Refresh Plugins*:
 - Linux: `~/.local/share/kicad/<9.0|10.0>/scripting/plugins/`
 - Windows: `%USERPROFILE%\Documents\KiCad\<ver>\scripting\plugins\`
@@ -101,9 +101,9 @@ That package is therefore not the zero-step option; it is built and schema-valid
 ### Packages
 | Release asset | Runtime | KiCad | Status |
 |---|---|---|---|
-| `kicad-current-density-pcm-1.1.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
-| `kicad-current-density-dropin-1.1.0.zip` | both entries in one folder | 9 / 10 | 1.1.0 drop-in tested in 10.0.8; 9.0.2 was tested with earlier releases |
-| `kicad-current-density-ipc-pcm-1.1.0.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
+| `kicad-current-density-pcm-1.2.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | built like 1.1.0; a PCM install of 1.1.0 was tested in KiCad 10.0.8 |
+| `kicad-current-density-dropin-1.2.0.zip` | both entries in one folder | 9 / 10 | 1.1.0 drop-in tested in 10.0.8; 9.0.2 was tested with earlier releases |
+| `kicad-current-density-ipc-pcm-1.2.0.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
 
 Package metadata is validated against the official PCM schema (`packaging/`); `pcm/` holds the repository files that
 `scripts/build_pcm_repository.py` generates (sha256, sizes and timestamps).
