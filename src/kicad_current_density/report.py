@@ -253,7 +253,7 @@ def overlay_rgba(result, layer, q="j", log=False, palette=PALETTES[0], alpha=0.8
 # ----------------------------------------------------------------------
 def write_grid_csv(result, path, layers: Optional[Sequence[str]] = None):
     xs, ys = result.grid.centers()
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["layer", "x_mm", "y_mm", "coverage", "v_V", "drop_mV", "J_A_per_mm2", "K_A_per_mm", "P_W_per_mm2"])
         vmin = result.v_min()
@@ -292,7 +292,7 @@ def report_dict(result, contacts=(), board_name="") -> dict:
 def write_report(result, path_base, contacts=(), board_name=""):
     """Writes <base>.json and <base>.txt (general data report)."""
     d = report_dict(result, contacts, board_name)
-    with open(path_base + ".json", "w") as f:
+    with open(path_base + ".json", "w", encoding="utf-8") as f:
         json.dump(d, f, indent=2, default=str)
     t = d["totals"]
     L = []
@@ -339,13 +339,13 @@ def write_report(result, path_base, contacts=(), board_name=""):
     L.append(f"Solver: {i.get('method')} on {i.get('n_unknowns'):,} unknowns, grid {result.grid.nx}x{result.grid.ny} @ "
              f"{result.grid.h} mm, residual {i.get('relative_residual', 0):.2e}, energy balance error "
              f"{i.get('energy_balance_err', 0):.2e}, total {i.get('t_total_s', 0):.2f} s")
-    with open(path_base + ".txt", "w") as f:
+    with open(path_base + ".txt", "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     return "\n".join(L)
 
 
 def write_probe_report(result, probes, path):
-    with open(path, "w", newline="") as f:
+    with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["probe", "layer", "x_mm", "y_mm", "x_mil", "y_mil", "V_mV_rel_ref", "drop_mV", "J_A_per_mm2",
                     "K_A_per_mm", "P_W_per_cm2"])

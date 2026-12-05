@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (2026-12-05)
+- **Install through the PCM with no manual steps on any OS.** numpy, scipy and matplotlib are no longer a manual pip step:
+  on first use the plugin uses KiCad's own packages when they are all present, otherwise it downloads the matching wheels
+  for KiCad's Python and OS from PyPI (about 77 MB once, HTTPS, every file checked against PyPI's SHA-256) into a private per-user folder,
+  with a progress dialog. New module `kicad_current_density.deps` (standard library only), also usable from the command
+  line (`--plan`, `--install DIR`) for offline machines.
+- CI (GitHub Actions) runs the solver tests on Windows, macOS and Linux with Python 3.11 and 3.12 (and 3.9 on macOS), with
+  the packages provided by that same first-run setup.
+- README: install section rewritten (no manual package step; first run downloads about 77 MB from PyPI and needs internet once; offline install is documented); the IPC package's need for *Enable KiCad API* is stated.
+- Data reports (`.txt` and `.json`) are written as UTF-8, so characters such as Δ, µm and Ω no longer fail on Windows.
+- Solver physics is unchanged.
+
 ## 1.0.2 (2026-12-05)
 - **Copper thickness from the board stackup for every layer** (Board Setup > Physical Stackup), by default. Layers the stackup
   has no thickness for fall back to the manual value, with a visible warning naming the layer. Each layer's value source

@@ -44,6 +44,8 @@ DESC_FULL = (
     "resistors). Place current sources and sinks on pads/footprints/vias selected in KiCad or by clicking in the "
     "viewer, then inspect voltage-drop and current-density heat maps per layer, per-via currents, total resistance, "
     "power and hotspots. Exports publication-quality PNGs, CSV grids and reports.\n\n"
+    "No manual setup: on first use the plugin fetches numpy, scipy and matplotlib for KiCad's Python from PyPI "
+    "(about 77 MB once, SHA-256 checked) into a private per-user folder, unless KiCad already has them.\n\n"
     "DC only; see the README for assumptions and limits. Temperature rise / current capacity must be checked "
     "separately (IPC-2152)."
 )

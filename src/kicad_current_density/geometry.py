@@ -168,7 +168,7 @@ class BoardSnapshot:
         return asdict(self)
 
     def save(self, path: str) -> None:
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(self.to_dict(), f)
 
     @staticmethod

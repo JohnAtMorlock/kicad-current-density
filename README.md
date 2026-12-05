@@ -10,7 +10,7 @@ Pick two pads, set the current, press Solve, and the hot neck, the starved via o
 
 *The plugin window inside KiCad 10.0.8, solving the 5×5-via test on `examples/kcd_test_board`.*
 
-Version 1.0.2 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
+Version 1.1.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
 ## Features
 - **Copper as built:** track widths and arcs, the *filled* zone polygons (thermal reliefs, clearances, islands), pads,
@@ -44,32 +44,47 @@ Version 1.0.2 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 ![PCM](docs/screenshots/pcm_install_completed_kicad10.png)
 
 Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
-[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.0.2).
+[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.1.0).
 
 ### Option B: drop-in folder
-Download `kicad-current-density-dropin-1.0.2.zip` from the release and unzip it into KiCad's scripting plugins folder, then
+Download `kicad-current-density-dropin-1.1.0.zip` from the release and unzip it into KiCad's scripting plugins folder, then
 *Tools → External Plugins → Refresh Plugins*:
 - Linux: `~/.local/share/kicad/<9.0|10.0>/scripting/plugins/`
 - Windows: `%USERPROFILE%\Documents\KiCad\<ver>\scripting\plugins\`
 - macOS: `~/Documents/KiCad/<ver>/scripting/plugins/`
 
-### Required Python packages (both options)
-The plugin needs **numpy, scipy and matplotlib** (pyamg is optional, for very large grids) in the Python that KiCad uses.
-The PCM does **not** install them for a SWIG plugin, and the plugin shows an install hint when they are missing.
-- Debian/Ubuntu KiCad from the distribution: `sudo apt install python3-numpy python3-scipy python3-matplotlib`.
-- KiCad AppImage (tested, 10.0.8): the AppImage's Python is 3.11, so install cp311 wheels into a folder that Python
-  scans, for example `pip install --target ~/.local/lib/python3.11/site-packages numpy scipy matplotlib`
-  with a Python 3.11 `pip`.
-- Windows and macOS: install the same packages into KiCad's bundled Python (on Windows, from the *KiCad Command Prompt*:
-  `python -m pip install numpy scipy matplotlib`). **Not tested by the author.**
-- IPC entry (KiCad 11): KiCad builds a venv from `plugin/requirements.txt`. **Untested.**
+### Python packages: nothing to install by hand
+The solver needs numpy, scipy and matplotlib. KiCad's Python usually lacks some of them: the Linux AppImage and macOS
+builds ship none, and Windows ships numpy only. **You do not need to install anything yourself.**
+
+The first time you open the plugin, if those packages are missing, it downloads about 77 MB of wheels from PyPI. That
+needs an internet connection once (to `pypi.org` and `files.pythonhosted.org`). A progress dialog with a *Cancel* button
+is shown. Every file is checked against PyPI's SHA-256 and unpacked into a private folder used only by this plugin:
+- Linux: `~/.cache/kicad-current-density/python-deps/` (or `$XDG_CACHE_HOME/...`)
+- Windows: `%LOCALAPPDATA%\kicad-current-density\python-deps\`
+- macOS: `~/Library/Caches/kicad-current-density/python-deps/`
+
+Each KiCad Python version gets its own sub-folder (`cp311-linux-x86_64`, ...). Nothing is written into KiCad's install or
+your system Python. Later starts use the folder directly and need no network. If KiCad already has all three packages
+(for example a distribution KiCad with `python3-scipy` installed), nothing is downloaded.
+
+If the download fails, the plugin shows the reason; fix the connection and open it again.
+
+**Offline install.** On a machine with the same OS and the same Python version as KiCad, and with network access, run
+`python -m kicad_current_density.deps --install DIR` from the plugin folder, then copy `DIR` to the folder above (or
+set the environment variable `KCD_DEPS_DIR` to it). Deleting the folder makes the plugin fetch the packages again.
+pyamg is optional (very large grids) and is not fetched.
+
+**IPC package (KiCad 9+/11):** KiCad builds a venv from `plugin/requirements.txt` itself, but only when *Preferences →
+Plugins → Enable KiCad API* is switched on (it is off by default), and on Linux it needs a system Python with `venv`.
+That package is therefore not the zero-step option; it is built and schema-valid but **not yet run in KiCad**.
 
 ### Packages
 | Release asset | Runtime | KiCad | Status |
 |---|---|---|---|
-| `kicad-current-density-pcm-1.0.2.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
-| `kicad-current-density-dropin-1.0.2.zip` | both entries in one folder | 9 / 10 | drop-in tested in 9.0.2 and 10.0.8 |
-| `kicad-current-density-ipc-pcm-1.0.2.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
+| `kicad-current-density-pcm-1.1.0.zip` | SWIG ActionPlugin | 9.0 – 10.x | PCM install tested in KiCad 10.0.8 |
+| `kicad-current-density-dropin-1.1.0.zip` | both entries in one folder | 9 / 10 | drop-in tested in 9.0.2 and 10.0.8 |
+| `kicad-current-density-ipc-pcm-1.1.0.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
 
 Package metadata is validated against the official PCM schema (`packaging/`); `pcm/` holds the repository files that
 `scripts/build_pcm_repository.py` generates (sha256, sizes and timestamps).

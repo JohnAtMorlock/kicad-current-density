@@ -34,7 +34,7 @@ def _ensure_deps(parent=None) -> bool:
     if not deps.missing() or (deps.activate() and not deps.missing()):
         return True
     dlg = wx.ProgressDialog("KiCad Current Density – first-run setup",
-                            "Fetching numpy, scipy and matplotlib for KiCad's Python (one time, about 80 MB)…",
+                            "Fetching numpy, scipy and matplotlib for KiCad's Python (one time, about 77 MB)…",
                             maximum=1000, parent=parent,
                             style=wx.PD_APP_MODAL | wx.PD_CAN_ABORT | wx.PD_ELAPSED_TIME | wx.PD_AUTO_HIDE)
 
@@ -106,7 +106,7 @@ class CurrentDensityAction(pcbnew.ActionPlugin):
     def Run(self):
         log = os.path.join(os.path.expanduser("~"), "kicad_current_density_last_run.log")
         try:
-            with open(log, "w") as f:
+            with open(log, "w", encoding="utf-8") as f:
                 f.write("Run() called\n")
             self._frame = launch()
             with open(log, "a") as f:
