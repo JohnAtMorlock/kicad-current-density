@@ -4,4 +4,4 @@ The solver core (geometry, raster, solver, physics, report) has no KiCad
 dependency; adapters for the SWIG `pcbnew` API (KiCad 9/10) and the IPC API
 (`kipy`, KiCad 9+/10/11) convert a board into a BoardSnapshot.
 """
-__version__ = "1.3.0"
+__version__ = "1.3.1"

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1 (2026-12-08)
+- **Fix: "No module named wx.svg_nanosvg".** Matplotlib's wx backend imports `wx.svg`, which fails in KiCad-bundled
+  wxPython builds that lack the compiled `_nanosvg` extension, so the plugin could not open. The plugin now probes
+  `wx.svg` and, if it is missing or broken, installs a placeholder so Matplotlib imports. The navigation toolbar then
+  uses pre-rendered 24 px PNG icons shipped in `resources/toolbar` (rendered from Matplotlib's own toolbar SVGs);
+  buttons, tooltips and callbacks are unchanged.
+
 ## 1.3.0 (2026-12-07)
 - **Window height.** The viewer opens at 1600 x 1000 at most and is shrunk to the display's client area (title bar
   included), so it fits a 1000 px tall screen; it stays resizable, and the side panels and the Results box scroll.

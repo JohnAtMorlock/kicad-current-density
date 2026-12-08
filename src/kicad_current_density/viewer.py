@@ -17,7 +17,11 @@ import wx
 import matplotlib
 matplotlib.use("WXAgg")
 from matplotlib.figure import Figure
+from .wxsvg_compat import ensure_wx_svg
+ensure_wx_svg()          # Matplotlib's wx backend imports wx.svg; stub it if its _nanosvg extension is missing
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
+from . import toolbar_png
+toolbar_png.install(NavigationToolbar2WxAgg)
 
 from . import balance, ipc2152, keys, padpick, physics, power, report, report_html, setup, __version__
 from .contacts import match_totals
