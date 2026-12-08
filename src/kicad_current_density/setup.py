@@ -21,10 +21,9 @@ SETUP_VERSION = 1
 @dataclass
 class EditState:
     contacts: List[Contact]
-    auto: bool = True
-    balance_mode: str = "equal"
-    total: float = 0.0
-    floating: Optional[int] = None       # index of the floating sink in contacts
+    follow: str = "sinks"                # "off" | "sinks" (sinks follow sources) | "sources"
+    split: str = "equal"                 # "equal" | "area" | "remainder"
+    floating: Optional[int] = None       # index of the remainder contact in contacts
     label: str = ""
 
 
@@ -121,15 +120,38 @@ def _contact_from_dict(d: dict) -> Contact:
     return Contact(**kw)
 
 
-def setup_dict(contacts: List[Contact], *, nets=(), settings: Optional[dict] = None, auto: bool = True,
-               balance_mode: str = "equal", total: float = 0.0, floating: Optional[int] = None,
-               board_path: Optional[str] = None) -> dict:
+def migrate_balance(b: Optional[dict]) -> dict:
+    """Balance options of a setup file -> ``{"follow", "split", "floating_index"}``.
+
+    New files carry ``follow`` / ``split``. Files written before 1.3.3 carry ``auto`` (bool), ``mode``
+    ("equal" | "area" | "floating") and ``total_current_a``: auto on -> "sinks follow sources", auto off -> "off";
+    floating -> "remainder". The old total-current field is gone (the saved currents already include it)."""
+    b = b or {}
+    follow = b.get("follow")
+    if follow not in ("off", "sinks", "sources"):
+        follow = "sinks" if bool(b.get("auto", True)) else "off"
+    split = b.get("split")
+    if split not in ("equal", "area", "remainder"):
+        split = {"area": "area", "floating": "remainder"}.get(b.get("mode", "equal"), "equal")
+    fi = b.get("floating_index")
+    return {"follow": follow, "split": split, "floating_index": fi if isinstance(fi, int) else None}
+
+
+def setup_dict(contacts: List[Contact], *, nets=(), settings: Optional[dict] = None, follow: Optional[str] = None,
+               split: Optional[str] = None, floating: Optional[int] = None, board_path: Optional[str] = None,
+               auto: Optional[bool] = None, balance_mode: Optional[str] = None, total: float = 0.0) -> dict:
+    """``auto`` / ``balance_mode`` / ``total`` are the pre-1.3.3 spellings; they are migrated when ``follow`` /
+    ``split`` are not given. The file also keeps the old ``auto`` / ``mode`` keys so older versions can read it."""
+    m = migrate_balance({"follow": follow, "split": split, "auto": True if auto is None else auto,
+                         "mode": balance_mode or "equal", "floating_index": floating})
+    legacy_mode = {"remainder": "floating"}.get(m["split"], m["split"])
     return {
         "format": SETUP_FORMAT, "version": SETUP_VERSION,
         "board": board_fingerprint(board_path),
         "nets": list(nets),
         "contacts": [_contact_to_dict(c) for c in contacts],
-        "balance": {"auto": bool(auto), "mode": balance_mode, "total_current_a": float(total), "floating_index": floating},
+        "balance": {"follow": m["follow"], "split": m["split"], "floating_index": m["floating_index"],
+                    "auto": m["follow"] != "off", "mode": legacy_mode, "total_current_a": float(total)},
         "settings": dict(settings or {}),
     }
 
@@ -149,6 +171,7 @@ def load_setup(path: str) -> dict:
     if int(d.get("version", 1)) > SETUP_VERSION:
         raise ValueError(f"setup file version {d.get('version')} is newer than this plugin supports")
     d["contact_objects"] = [_contact_from_dict(c) for c in d.get("contacts", [])]
+    d["balance_migrated"] = migrate_balance(d.get("balance"))
     return d
 
 

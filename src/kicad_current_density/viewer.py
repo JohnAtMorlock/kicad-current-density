@@ -26,7 +26,6 @@ toolbar_png.install(NavigationToolbar2WxAgg)
 
 from . import theme
 from . import balance, ipc2152, keys, padpick, physics, power, report, report_html, setup, __version__
-from .contacts import match_totals
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
 from .raster import Grid, SuperMask
@@ -418,7 +417,7 @@ class ViewerFrame(wx.Frame):
         P = left
         self._tab_contacts = left
 
-        # contacts
+        # contacts: add -> set current -> balance -> solve
         self._section(L, P, "3  Sources && sinks")
         bh = wx.BoxSizer(wx.HORIZONTAL)
         self.b_src = wx.ToggleButton(P, label="Add &source (+)")
@@ -434,95 +433,92 @@ class ViewerFrame(wx.Frame):
                         "Pick footprint pads (REF.PAD) from a filtered list. Ctrl+P"), 0, wx.EXPAND | wx.ALL, 3)
         if self.hooks is not None:
             L.Add(self._btn(P, "Add KiCad selection (pads / footprints / vias)", self.on_add_selection,
-                            "Select pads, footprints or vias in the PCB editor first"), 0, wx.EXPAND | wx.ALL, 3)
-        self.clist = wx.ListCtrl(P, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 130))
+                            "Add the pads, footprints or vias currently selected in the PCB editor"), 0, wx.EXPAND | wx.ALL, 3)
+        self.clist = wx.ListCtrl(P, style=wx.LC_REPORT, size=(-1, 130))
         _style(self.clist, FIELD)
-        for i, (c, w) in enumerate((("Contact", 112), ("I [A]", 62), ("Layer", 76), ("Ø mm", 44), ("Mode", 56), ("Lock", 40))):
-            self.clist.InsertColumn(i, c, width=w)
+        for i_, (c, w) in enumerate((("Contact", 112), ("I [A]", 62), ("Layer", 76), ("Ø mm", 44), ("Mode", 56), ("Lock", 40))):
+            self.clist.InsertColumn(i_, c, width=w)
+        self.clist.SetToolTip("Sources (+A, red) and sinks (−A, blue). Click to select; Ctrl/Shift+click selects several.\n"
+                              "Columns: Contact name · I [A] current · Layer · Ø mm (pad = real copper) · "
+                              "Mode (equipotential / uniform) · Lock (L = keeps its current when balancing, "
+                              "F = takes the remainder)")
         self.clist.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_contact_sel)
         L.Add(self.clist, 0, wx.EXPAND | wx.ALL, 3)
-        e = wx.FlexGridSizer(0, 4, 4, 6)
-        e.Add(self._label(P, "Current A"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.c_cur = self._spin(P, 1.0, -10000, 10000, 3, 1.0, self.on_contact_edit)
-        e.Add(self.c_cur)
-        e.Add(self._label(P, "Ø mm"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=80)
-        e.Add(self.c_dia)
-        e.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.c_layer = wx.ComboBox(P, choices=[], style=wx.CB_READONLY)
-        _style(self.c_layer, FIELD)
-        self.c_layer.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
-        e.Add(self.c_layer)
-        e.Add(self._label(P, "Mode"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.c_mode = wx.ComboBox(P, choices=["equipotential", "uniform"], style=wx.CB_READONLY)
-        _style(self.c_mode, FIELD)
-        self.c_mode.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
-        e.Add(self.c_mode)
-        L.Add(e, 0, wx.ALL, 3)
         bh2 = wx.BoxSizer(wx.HORIZONTAL)
-        bh2.Add(self._btn(P, "Match totals", self.on_match, "Scale sinks so that they equal the sources"), 1, wx.RIGHT, 3)
         bh2.Add(self._btn(P, "&Remove", self.on_remove_contact,
-                          "Remove the selected source or sink (Delete or Backspace)"), 1, wx.RIGHT, 3)
-        bh2.Add(self._btn(P, "Clear all", self.on_clear_contacts, "Remove every source and sink"), 1)
-        L.Add(bh2, 0, wx.EXPAND | wx.ALL, 3)
-        bh3 = wx.BoxSizer(wx.HORIZONTAL)
-        self.b_undo = self._btn(P, "&Undo", self.on_undo, "Undo the last source / sink edit (Ctrl+Z)")
-        self.b_redo = self._btn(P, "Re&do", self.on_redo, "Redo the undone edit (Ctrl+Y or Ctrl+Shift+Z)")
+                          "Remove the selected contact(s) (Delete or Backspace)"), 1, wx.RIGHT, 3)
+        bh2.Add(self._btn(P, "Clear all", self.on_clear_contacts, "Remove every source and sink"), 1, wx.RIGHT, 3)
         self.b_move = wx.ToggleButton(P, label="&Move")
         _style(self.b_move, FIELD)
-        self.b_move.SetToolTip("Move the selected source or sink: press, then click the new position on the map. Esc cancels.")
+        self.b_move.SetToolTip("Move the selected contact: press, then click the new position on the map. Esc cancels.")
         self.b_move.Bind(wx.EVT_TOGGLEBUTTON, self.on_move_mode)
-        for b in (self.b_undo, self.b_redo, self.b_move):
-            bh3.Add(b, 1, wx.RIGHT, 3)
-        L.Add(bh3, 0, wx.EXPAND | wx.ALL, 3)
+        bh2.Add(self.b_move, 1)
+        L.Add(bh2, 0, wx.EXPAND | wx.ALL, 3)
+
+        L.Add(self._label(P, "Selected contact", bold=True, color=ACCENT), 0, wx.LEFT | wx.TOP, 4)
+        er = wx.BoxSizer(wx.HORIZONTAL)
+        er.Add(self._label(P, "Selected current [A]"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.c_cur = self._spin(P, 1.0, -10000, 10000, 3, 1.0, self.on_contact_edit)
+        self.c_cur.SetToolTip("Current of the selected contact(s) in amps:\nsources positive, sinks negative.\n"
+                              "Press Enter or use the arrows to apply it.\nWith Balance on, the other side follows.")
+        er.Add(self.c_cur, 0, wx.RIGHT, 8)
+        er.Add(self._label(P, "Ø [mm]"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=80)
+        self.c_dia.SetToolTip("Diameter of a clicked (round) contact. Pads use their real copper shape.")
+        er.Add(self.c_dia)
+        L.Add(er, 0, wx.ALL, 3)
+        er2 = wx.BoxSizer(wx.HORIZONTAL)
+        er2.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.c_layer = wx.ComboBox(P, choices=[], style=wx.CB_READONLY)
+        _style(self.c_layer, FIELD)
+        self.c_layer.SetToolTip("Copper layer of a clicked contact (pads use their own layers)")
+        self.c_layer.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
+        er2.Add(self.c_layer, 1, wx.RIGHT, 8)
+        er2.Add(self._label(P, "Mode"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.c_mode = wx.ComboBox(P, choices=["equipotential", "uniform"], style=wx.CB_READONLY)
+        _style(self.c_mode, FIELD)
+        self.c_mode.SetToolTip("equipotential: one voltage over the whole contact (ideal pad / plug).\n"
+                               "uniform: the same current density over the contact area.")
+        self.c_mode.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
+        er2.Add(self.c_mode, 1)
+        L.Add(er2, 0, wx.EXPAND | wx.ALL, 3)
+        self.b_lock = self._btn(P, "&Lock / unlock selected", self.on_toggle_lock,
+                                "A locked contact keeps its current when balancing (Alt+L). "
+                                "Typing a current on the side that follows locks it.")
+        L.Add(self.b_lock, 0, wx.EXPAND | wx.ALL, 3)
+
+        L.Add(self._label(P, "Balance", bold=True, color=ACCENT), 0, wx.LEFT | wx.TOP, 4)
+        br = wx.BoxSizer(wx.HORIZONTAL)
+        self.bal_follow = wx.ComboBox(P, choices=balance.FOLLOW_LABELS, style=wx.CB_READONLY)
+        self.bal_follow.SetSelection(1)
+        _style(self.bal_follow, FIELD)
+        self.bal_follow.SetToolTip("Off: currents stay as typed.\nSinks follow sources: the sinks always add up to the sources.\n"
+                                   "Sources follow sinks: the sources always add up to the sinks.\n"
+                                   "Applied live; locked contacts are never changed.")
+        self.bal_follow.Bind(wx.EVT_COMBOBOX, lambda e: self.on_balance_option("balance mode"))
+        self.bal_split = wx.ComboBox(P, choices=balance.SPLIT_LABELS, style=wx.CB_READONLY)
+        self.bal_split.SetSelection(0)
+        _style(self.bal_split, FIELD)
+        self.bal_split.SetToolTip("How the following side shares the current:\nEqual · By pad area · "
+                                  "Remainder (the selected contact takes what the others leave)")
+        self.bal_split.Bind(wx.EVT_COMBOBOX, lambda e: self.on_balance_option("balance split"))
+        br.Add(self.bal_follow, 3, wx.RIGHT, 4)
+        br.Add(self.bal_split, 2)
+        L.Add(br, 0, wx.EXPAND | wx.ALL, 3)
         self.balance_lbl = self._label(P, "", color=MUTED)
+        self.balance_lbl.SetToolTip("Read-only: the source and sink totals and whether they balance")
         L.Add(self.balance_lbl, 0, wx.ALL, 3)
-        ab = wx.FlexGridSizer(0, 3, 4, 6)
-        self.cb_auto = wx.CheckBox(P, label="Auto-balance sinks"); self.cb_auto.SetValue(True); _style(self.cb_auto)
-        self.cb_auto.SetToolTip("Keep the sinks balanced to the sources (or to the total) whenever contacts change. "
-                                "Locked contacts are never changed.")
-        self.cb_auto.Bind(wx.EVT_CHECKBOX, lambda e: self._rebalance())
-        ab.Add(self.cb_auto, 0, wx.ALIGN_CENTER_VERTICAL)
-        self.bal_mode = wx.Choice(P, choices=balance.MODE_LABELS); self.bal_mode.SetSelection(0); _style(self.bal_mode, FIELD)
-        self.bal_mode.SetToolTip("How the unlocked sinks share the current:\n"
-                                 "equally, by pad area, or one floating sink that takes the remainder")
-        self.bal_mode.Bind(wx.EVT_CHOICE, lambda e: self._rebalance())
-        ab.Add(self.bal_mode, 0, wx.EXPAND)
-        ab.Add((1, 1))
-        ab.Add(self._label(P, "Total current A"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.total_cur = self._spin(P, 0.0, 0, 10000, 3, 1.0)
-        self.total_cur.SetToolTip("Total current of the circuit. 0 = use the sum of the source currents. "
-                                  "With a value, the unlocked sources are scaled to add up to it.")
-        self.total_cur.Bind(wx.EVT_SPINCTRLDOUBLE, lambda e: self._rebalance())
-        self.total_cur.Bind(wx.EVT_TEXT_ENTER, lambda e: self._rebalance())
-        ab.Add(self.total_cur)
-        ab.Add(self._btn(P, "&Balance now", self.on_balance_now, "Balance the unlocked sinks (Alt+B)"), 0, wx.EXPAND)
-        bb = wx.BoxSizer(wx.HORIZONTAL)
-        self.b_to_sinks = self._btn(P, "Balance to sin&ks", self.on_balance_to_sinks,
-                                    "Set the source currents so the source total equals the total sink current.\n"
-                                    "Uses the selected split mode; locked sources keep their value.")
-        self.b_to_sources = self._btn(P, "Balance to so&urces", self.on_balance_to_sources,
-                                      "Set the sink currents so the sink total equals the total source current.\n"
-                                      "Uses the selected split mode; locked sinks keep their value.")
-        bb.Add(self.b_to_sinks, 1, wx.RIGHT, 4)
-        bb.Add(self.b_to_sources, 1)
-        L.Add(ab, 0, wx.EXPAND | wx.ALL, 3)
-        L.Add(bb, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 3)
-        lk = wx.BoxSizer(wx.HORIZONTAL)
-        self.b_lock = self._btn(P, "Lock / unlock selected", self.on_toggle_lock,
-                                "Manual override: a locked contact keeps its current when balancing")
-        lk.Add(self.b_lock, 1, wx.RIGHT, 3)
-        self.b_float = self._btn(P, "Use selected as floating sink", self.on_set_floating,
-                                 "In 'floating' mode this sink takes what the other sinks leave")
-        lk.Add(self.b_float, 1)
-        L.Add(lk, 0, wx.EXPAND | wx.ALL, 3)
         self.float_contact = None
         self._balance_notes = []
-        ur = wx.BoxSizer(wx.HORIZONTAL)
-        ur.Add(self._btn(P, "&Save setup…", self.on_save_setup,
-                         "Save contacts, currents, locks, balance options and solver settings to a JSON file next to the board"), 1, wx.RIGHT, 3)
-        ur.Add(self._btn(P, "&Load setup…", self.on_load_setup, "Load a saved setup (warns if the board file changed)"), 1)
-        L.Add(ur, 0, wx.EXPAND | wx.ALL, 3)
+        bh3 = wx.BoxSizer(wx.HORIZONTAL)
+        self.b_undo = self._btn(P, "&Undo", self.on_undo, "Undo the last edit, including the balancing it caused (Ctrl+Z)")
+        self.b_redo = self._btn(P, "Re&do", self.on_redo, "Redo the undone edit (Ctrl+Y or Ctrl+Shift+Z)")
+        bh3.Add(self.b_undo, 1, wx.RIGHT, 3)
+        bh3.Add(self.b_redo, 1, wx.RIGHT, 3)
+        bh3.Add(self._btn(P, "Sa&ve setup…", self.on_save_setup,
+                          "Save contacts, currents, locks, balance options and solver settings to a JSON file next to the board"), 1, wx.RIGHT, 3)
+        bh3.Add(self._btn(P, "Loa&d setup…", self.on_load_setup, "Load a saved setup (warns if the board file changed)"), 1)
+        L.Add(bh3, 0, wx.EXPAND | wx.ALL, 3)
 
         # solve
         self._section(L, P, "4  Compute")
@@ -679,7 +675,67 @@ class ViewerFrame(wx.Frame):
         self.SetSizer(root)
         self.CreateStatusBar()
         self.SetStatusText("Ready")
+        self._apply_tooltips()
         theme.apply_contrast(self)      # white text in dark entry boxes (light GTK themes draw dark text)
+
+    # ------------------------------------------------------------------ tooltips
+    TIPS = {
+        "net_filter": "Type to filter the net list",
+        "net_list": "Tick the net(s) to solve. Nets with zones, vias and many tracks are listed first.",
+        "oz": "Default copper weight in oz/ft² (linked to µm). Used only for layers the board stackup has no thickness for.",
+        "um": "Default copper thickness in µm (linked to oz). 35 µm = 1 oz.",
+        "temp": "Copper temperature in °C for the resistivity (0.393 %/°C above 20 °C)",
+        "plating": "Via barrel plating thickness in µm. KiCad stores none, so this is an assumption.",
+        "res": "Grid cell size: smaller is more accurate and slower. Auto picks one from the board size.",
+        "j_disc": "Radius of the disc over which |J| is averaged for the CAUTION / DANGER warnings (the raw peak is mesh-dependent)",
+        "use_stackup": "Use each copper layer's thickness from Board Setup → Physical Stackup when it has one",
+        "q": "Quantity shown on the map: current density, voltage drop, power density, ...",
+        "layer": "Copper layer shown on the map",
+        "pal": "Colour palette of the map",
+        "scale": "Linear or logarithmic colour scale",
+        "cb_arrows": "Draw arrows showing the direction and size of the current flow",
+        "cb_vias": "Mark the vias on the map",
+        "cb_ghost": "Outline all copper of the layer, also where the net is not solved",
+        "results": "Totals, |J| metrics, contacts and via currents of the last solve (read-only)",
+        "plist": "Pinned probes. Columns: # · Layer · x,y [mm] · voltage drop [mV] · |J| [A/mm²] · power density [W/mm²]",
+        "cb_light": "Export PNGs in a light print style at 300 dpi instead of the dark screen style",
+    }
+    BUTTON_TIPS = {
+        "Clear probes": "Remove all pinned probes",
+        "Heat-map PNG": "Save the displayed map as a PNG (with colour bar, rulers and metadata)",
+        "Grid CSV": "Save the solved grid (x, y, voltage, |J|, power density) as CSV",
+        "Data report": "Save the full numeric report as text and JSON",
+        "Probe report": "Save the pinned probes as CSV",
+        "Help": "Short help: workflow, keys and tools",
+        "Documentation": "Equations, assumptions and limits",
+        "Overlay on board": "Place the current map as an image on a User layer of the board",
+        "Remove overlay": "Remove the overlay from the board",
+    }
+
+    def _apply_tooltips(self):
+        for name, tip in self.TIPS.items():
+            w = getattr(self, name, None)
+            if w is not None:
+                w.SetToolTip(tip)
+        stack = [self]
+        while stack:
+            w = stack.pop()
+            stack.extend(w.GetChildren())
+            if isinstance(w, wx.Button) and not w.GetToolTipText():
+                label = w.GetLabel().replace("&", "").rstrip("… ")
+                tip = self.BUTTON_TIPS.get(label)
+                if tip:
+                    w.SetToolTip(tip)
+        # composite widgets: GTK shows the tip of the inner child under the pointer, so copy it to the children
+        stack = [self]
+        while stack:
+            w = stack.pop()
+            stack.extend(w.GetChildren())
+            tip = w.GetToolTipText()
+            if tip and isinstance(w, (wx.SpinCtrlDouble, wx.ComboBox, wx.SearchCtrl, wx.ListCtrl, wx.CheckListBox)):
+                for ch in w.GetChildren():
+                    if not ch.GetToolTipText():
+                        ch.SetToolTip(tip)
 
     # ------------------------------------------------------------------ nets
     def _checked_nets(self):
@@ -970,85 +1026,74 @@ class ViewerFrame(wx.Frame):
             self.clist.Select(select)
         self._update_balance_label()
 
-    def _total(self):
-        v = float(self.total_cur.GetValue()) if hasattr(self, "total_cur") else 0.0
-        return v if v > 0 else None
+    def _follow(self):
+        return balance.FOLLOW[max(0, self.bal_follow.GetSelection())]
+
+    def _split(self):
+        return balance.SPLITS[max(0, self.bal_split.GetSelection())]
 
     def _update_balance_label(self):
-        st = balance.balance_state(self.contacts, self._total())
+        st = balance.balance_state(self.contacts)
         txt = st.text()
-        if self._total() and self.contacts:
-            txt += f"   (total set: {self._total():g} A)"
         if self._balance_notes:
             txt += "\n" + "\n".join(self._balance_notes)
         self.balance_lbl.SetLabel(txt)
         self.balance_lbl.SetForegroundColour(OK_G if st.ok else WARN_R)
         self.balance_lbl.Wrap(340)
 
-    def _balance_mode(self):
-        return balance.MODES[max(0, self.bal_mode.GetSelection())]
-
     def _rebalance(self, force=False):
-        """Apply automatic balancing if it is on (or forced)."""
-        if not (force or self.cb_auto.GetValue()):
+        """Apply the live balance (no undo step of its own: it folds into the edit that caused it)."""
+        follow = self._follow()
+        if follow == "off" and force:
+            follow = "sinks"
+        if follow == "off":
+            self._balance_notes = []
             self._update_balance_label()
             return
-        self._balance_notes = balance.balance(self.contacts, self._balance_mode(), self._total(), self.float_contact)
-        self.result = None if self._balance_notes else self.result
         sel = self._sel_contact()
+        if sel is not None and self.contacts[sel].current != 0 and (self.contacts[sel].current < 0) == (follow == "sinks"):
+            self.float_contact = self.contacts[sel]          # the selected contact takes the remainder
+        elif self.float_contact is not None and not any(c is self.float_contact for c in self.contacts):
+            self.float_contact = None
+        ok, msg = balance.apply_follow(self.contacts, follow, self._split(), self.float_contact)
+        self._balance_notes = [] if ok else [msg]
+        if not ok:
+            self.SetStatusText(msg)
+        self.result = None if self._balance_notes else self.result
         self._refresh_contacts(select=sel)
         i = self._sel_contact()
         if i is not None:
             self.c_cur.SetValue(self.contacts[i].current)
         self.redraw()
 
-    def on_balance_now(self, evt):
-        self._checkpoint("balance")
-        self._rebalance(force=True)
-
-    def _balance_to(self, side):
-        bs = balance.balance_state(self.contacts)
-        target = bs.sinks if side == "sources" else bs.sources
-        before = [c.current for c in self.contacts]
-        snapshot = copy.deepcopy(self._edit_state("balance to " + side))   # pushed only if something changes
-        ok, msg = balance.balance_side(self.contacts, target, side, self._balance_mode(), self.float_contact)
-        if ok and [c.current for c in self.contacts] != before:
-            self.undo_stack.push(snapshot)
-            self._update_undo_buttons()
-            self.result = None
-        self.SetStatusText(msg)
-        sel = self._sel_contact()
-        self._refresh_contacts(select=sel)
-        self._update_balance_label()
-        self.redraw()
-
-    def on_balance_to_sinks(self, evt):
-        self._balance_to("sources")
-
-    def on_balance_to_sources(self, evt):
-        self._balance_to("sinks")
+    def on_balance_option(self, what):
+        """The mode or split choice changed: one undo step, then rebalance."""
+        self._checkpoint(what)
+        self._rebalance()
 
     def on_toggle_lock(self, evt):
-        i = self._sel_contact()
-        if i is None:
+        idx = self._sel_contacts()
+        if not idx:
             self.SetStatusText("Select a contact in the list first"); return
-        c = self.contacts[i]
-        self._checkpoint("lock " + c.name)
-        c.locked = not getattr(c, "locked", False)
-        self._refresh_contacts(select=i)
-
-    def on_set_floating(self, evt):
-        i = self._sel_contact()
-        if i is None or self.contacts[i].current >= 0:
-            self.SetStatusText("Select a sink in the list first"); return
-        self._checkpoint("floating sink")
-        self.float_contact = self.contacts[i]
-        self.bal_mode.SetSelection(balance.MODES.index("floating"))
-        self._rebalance(force=True)
+        self._checkpoint("lock " + self.contacts[idx[0]].name)
+        new = not getattr(self.contacts[idx[0]], "locked", False)
+        for i in idx:
+            self.contacts[i].locked = new
+        self._refresh_contacts(select=idx[0])
+        for i in idx[1:]:
+            self.clist.Select(i)
 
     def _sel_contact(self):
         i = self.clist.GetFirstSelected()
         return i if 0 <= i < len(self.contacts) else None
+
+    def _sel_contacts(self):
+        out, i = [], self.clist.GetFirstSelected()
+        while i != -1:
+            if 0 <= i < len(self.contacts):
+                out.append(i)
+            i = self.clist.GetNextSelected(i)
+        return out
 
     def on_contact_sel(self, evt):
         i = self._sel_contact()
@@ -1062,38 +1107,44 @@ class ViewerFrame(wx.Frame):
         self.c_mode.SetSelection(0 if c.mode == "equipotential" else 1)
 
     def on_contact_edit(self, evt):
-        i = self._sel_contact()
-        if i is None:
+        idx = self._sel_contacts()
+        if not idx:
             return
-        c = self.contacts[i]
-        c.current = float(self.c_cur.GetValue())
-        if not c.polys:
-            c.diameter = float(self.c_dia.GetValue())
-            ln = self.c_layer.GetStringSelection()
-            if ln:
-                c.layers = [ln]
-        self._checkpoint("edit " + c.name)
-        c.mode = self.c_mode.GetStringSelection() or "equipotential"
-        if evt is not None and self.cb_auto.GetValue() and not getattr(c, "locked", False):
-            c.locked = True           # a typed current is a manual override
-            self.SetStatusText(f"{c.name}: current set by hand, contact locked (Lock / unlock to release)")
+        self._checkpoint("edit " + self.contacts[idx[0]].name)          # one undo step, balancing included
+        follow = self._follow()
+        cur = float(self.c_cur.GetValue())
+        msgs = []
+        for i in idx:
+            c = self.contacts[i]
+            if abs(cur - c.current) > 1e-12:
+                c.current = cur
+                # a typed current on the side that follows is a manual override
+                if follow != "off" and (c.current < 0) == (follow == "sinks") and not getattr(c, "locked", False):
+                    c.locked = True
+                    msgs.append(c.name)
+            if not c.polys:
+                c.diameter = float(self.c_dia.GetValue())
+                ln = self.c_layer.GetStringSelection()
+                if ln:
+                    c.layers = [ln]
+            c.mode = self.c_mode.GetStringSelection() or "equipotential"
+        if msgs:
+            self.SetStatusText(f"{', '.join(msgs)}: current set by hand on the following side, contact locked "
+                               "(Lock / unlock to release)")
         self._rebalance()
-        self._refresh_contacts(select=i)
-        self.redraw()
-
-    def on_match(self, evt):
-        self._checkpoint("balance")
-        self._balance_notes = balance.balance(self.contacts, self._balance_mode(), self._total(), self.float_contact)
-        self._refresh_contacts(select=self._sel_contact())
+        self._refresh_contacts(select=idx[0])
+        for i in idx[1:]:
+            self.clist.Select(i)
         self.redraw()
 
     def on_remove_contact(self, evt):
-        i = self._sel_contact()
-        if i is not None:
-            self._checkpoint("remove " + self.contacts[i].name)
-            if self.contacts[i] is self.float_contact:
-                self.float_contact = None
-            del self.contacts[i]
+        idx = self._sel_contacts()
+        if idx:
+            self._checkpoint("remove " + self.contacts[idx[0]].name)
+            for i in reversed(idx):
+                if self.contacts[i] is self.float_contact:
+                    self.float_contact = None
+                del self.contacts[i]
             self._rebalance()
             self._refresh_contacts()
             self.redraw()
@@ -1178,7 +1229,7 @@ class ViewerFrame(wx.Frame):
         nets = self._checked_nets()
         if not nets:
             wx.MessageBox("Select at least one net.", "Solve"); return
-        bs = balance.balance_state(self.contacts, self._total())
+        bs = balance.balance_state(self.contacts)
         if self.contacts and bs.sources > 0 and bs.sinks > 0 and not bs.ok:
             dlg = wx.MessageDialog(self, bs.text() + ".\n\nBalance the unlocked sinks before solving?",
                                    "Currents do not balance", wx.YES_NO | wx.CANCEL | wx.ICON_WARNING)
@@ -1188,7 +1239,7 @@ class ViewerFrame(wx.Frame):
                 self.SetStatusText("Solve cancelled: currents unbalanced"); return
             if r == wx.ID_YES:
                 self._rebalance(force=True)
-                bs = balance.balance_state(self.contacts, self._total())
+                bs = balance.balance_state(self.contacts)
                 if not bs.ok:
                     wx.MessageBox(bs.text() + "\n" + "\n".join(self._balance_notes), "Still unbalanced", wx.ICON_WARNING)
                     return
@@ -1356,7 +1407,7 @@ class ViewerFrame(wx.Frame):
         if not path:
             return
         try:
-            bs = balance.balance_state(self.contacts, self._total())
+            bs = balance.balance_state(self.contacts)
             report_html.write_html(path, self.result, self.snap, self.contacts, self.probes, self.snap.name,
                                    target_dt_c=float(self.target_dt.GetValue()), balance_note=bs.text())
             self.SetStatusText(f"Saved {path}")
@@ -1403,8 +1454,7 @@ class ViewerFrame(wx.Frame):
         fl = None
         if self.float_contact is not None:
             fl = next((k for k, c in enumerate(self.contacts) if c is self.float_contact), None)
-        return setup.EditState(list(self.contacts), self.cb_auto.GetValue(), self._balance_mode(),
-                               float(self.total_cur.GetValue()), fl, label)
+        return setup.EditState(list(self.contacts), self._follow(), self._split(), fl, label)
 
     def _checkpoint(self, label=""):
         self.undo_stack.push(self._edit_state(label))
@@ -1412,9 +1462,8 @@ class ViewerFrame(wx.Frame):
 
     def _restore_state(self, st):
         self.contacts = list(st.contacts)
-        self.cb_auto.SetValue(st.auto)
-        self.bal_mode.SetSelection(balance.MODES.index(st.balance_mode) if st.balance_mode in balance.MODES else 0)
-        self.total_cur.SetValue(st.total)
+        self.bal_follow.SetSelection(balance.FOLLOW.index(st.follow) if st.follow in balance.FOLLOW else 1)
+        self.bal_split.SetSelection(balance.SPLITS.index(st.split) if st.split in balance.SPLITS else 0)
         self.float_contact = self.contacts[st.floating] if st.floating is not None and st.floating < len(self.contacts) else None
         self._balance_notes = []
         self.result = None
@@ -1499,8 +1548,7 @@ class ViewerFrame(wx.Frame):
         sd = self._settings().to_dict()
         sd["grid_choice"] = RESOLUTIONS[self.res.GetSelection()]
         setup.save_setup(path, contacts=self.contacts, nets=self._checked_nets(), settings=sd,
-                         auto=self.cb_auto.GetValue(), balance_mode=self._balance_mode(),
-                         total=float(self.total_cur.GetValue()), floating=fl, board_path=self._board_path())
+                         follow=self._follow(), split=self._split(), floating=fl, board_path=self._board_path())
         self.SetStatusText(f"Saved setup {path}")
 
     def on_load_setup(self, evt):
@@ -1524,11 +1572,10 @@ class ViewerFrame(wx.Frame):
     def apply_setup(self, data):
         self.contacts = list(data["contact_objects"])
         b = data.get("balance") or {}
-        self.cb_auto.SetValue(bool(b.get("auto", True)))
-        mode = b.get("mode", "equal")
-        self.bal_mode.SetSelection(balance.MODES.index(mode) if mode in balance.MODES else 0)
-        self.total_cur.SetValue(float(b.get("total_current_a", 0.0) or 0.0))
-        fi = b.get("floating_index")
+        m = data.get("balance_migrated") or setup.migrate_balance(b)      # also reads files from before 1.3.3
+        self.bal_follow.SetSelection(balance.FOLLOW.index(m["follow"]))
+        self.bal_split.SetSelection(balance.SPLITS.index(m["split"]))
+        fi = m["floating_index"]
         self.float_contact = self.contacts[fi] if isinstance(fi, int) and 0 <= fi < len(self.contacts) else None
         st = data.get("settings") or {}
         if st:

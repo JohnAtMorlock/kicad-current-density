@@ -244,7 +244,7 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
             warnings.append(f"sources {I_src:.4g} A != sinks {I_snk:.4g} A; sink currents scaled by {k:.4f} to balance")
         else:
             raise SolveError(f"currents do not balance: sources {I_src:.4g} A, sinks {I_snk:.4g} A "
-                             f"(use 'Match totals' or enable normalisation)")
+                             f"(set Balance to \"Sinks follow sources\" or enable normalisation)")
 
     sigma = physics.sigma_at(st.temperature_c, st.sigma0, st.alpha)
     prog("meshing: rasterising copper", 10)

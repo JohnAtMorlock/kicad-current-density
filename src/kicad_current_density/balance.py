@@ -62,8 +62,8 @@ class BalanceState:
         if self.sources <= 0 and self.sinks <= 0:
             return "No contacts yet"
         if self.ok:
-            return f"Sources {self.sources:.4g} A, sinks {self.sinks:.4g} A ✓ balanced"
-        return (f"Sources {self.sources:.4g} A, sinks {self.sinks:.4g} A ✗ unbalanced by "
+            return f"Sources {self.sources:.4g} A · Sinks −{self.sinks:.4g} A ✓ balanced"
+        return (f"Sources {self.sources:.4g} A · Sinks −{self.sinks:.4g} A ✗ unbalanced by "
                 f"{abs(self.imbalance):.4g} A ({'sources' if self.imbalance > 0 else 'sinks'} larger)")
 
 
@@ -176,7 +176,9 @@ def balance_side(contacts: List, target_total: float, side: str, mode: str = "eq
                        "nothing changed")
     new = {}
     if mode == "floating":
-        fl = floating if floating in free else (free[0] if len(free) == 1 else None)
+        fl = next((c for c in free if c is floating), None)
+        if fl is None and len(free) == 1:
+            fl = free[0]
         if fl is None:
             return False, f"Select the floating contact among the {name} in the list, or pick another split mode"
         others = sum(abs(c.current) for c in group if c is not fl and not is_locked(c))
@@ -198,3 +200,43 @@ def balance_side(contacts: List, target_total: float, side: str, mode: str = "eq
         if id(c) in new:
             c.current = new[id(c)]
     return True, f"{name.capitalize()} set to {target:.4g} A ({len(free)} adjusted, {len(group) - len(free)} locked)"
+
+
+# ---------------------------------------------------------------- one-row "Balance" model used by the viewer
+FOLLOW = ["off", "sinks", "sources"]
+FOLLOW_LABELS = ["Off", "Sinks follow sources", "Sources follow sinks"]
+SPLITS = ["equal", "area", "remainder"]
+SPLIT_LABELS = ["Equal", "By pad area", "Remainder"]
+_SPLIT_TO_MODE = {"equal": "equal", "area": "area", "remainder": "floating"}
+
+
+def split_to_mode(split: str) -> str:
+    """Split choice -> the ``mode`` understood by :func:`balance_side` (remainder = one contact takes what is left)."""
+    return _SPLIT_TO_MODE.get(split, "equal")
+
+
+def apply_follow(contacts: List, follow: str, split: str = "equal", floating=None):
+    """Live balancing: with ``follow`` = "sinks" the sinks are set to carry the sources' total, with "sources" the
+    sources carry the sinks' total, "off" does nothing. Locked contacts keep their value and the rest share the
+    remainder according to ``split`` (equal / area / remainder). In "remainder" split, ``floating`` (if it is an
+    unlocked contact on the following side) takes what is left, otherwise the last unlocked one does.
+
+    Returns ``(ok, message)``; on failure nothing is changed. A side with no contacts yet is not an error."""
+    if follow not in FOLLOW:
+        raise ValueError(f"unknown follow mode {follow}")
+    if follow == "off":
+        return True, ""
+    side = follow
+    other_pos = side == "sinks"
+    other = [abs(c.current) for c in contacts if (c.current > 0 if other_pos else c.current < 0)]
+    group = [c for c in contacts if (c.current < 0 if side == "sinks" else c.current > 0)]
+    if not group:
+        return True, ""
+    if not other:
+        return False, f"No {'source' if other_pos else 'sink'} current yet, so the {side} have nothing to follow"
+    fl = floating
+    if split == "remainder":
+        free = [c for c in group if not is_locked(c)]
+        if free and not any(c is floating for c in free):
+            fl = free[-1]
+    return balance_side(contacts, sum(other), side, split_to_mode(split), fl)

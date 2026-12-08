@@ -10,7 +10,7 @@ Pick two pads, set the current, press Solve, and the hot neck, the starved via o
 
 *The plugin window inside KiCad 10.0.8, solving the 5×5-via test on `examples/kcd_test_board`.*
 
-Version 1.3.2 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
+Version 1.3.3 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
 ## Features
 - **Copper as built:** track widths and arcs, the *filled* zone polygons (thermal reliefs, clearances, islands), pads,
@@ -21,7 +21,7 @@ Version 1.3.2 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 - **Vias from the board's own definitions:** each via's actual drill, pad diameter, type (through, blind, buried, micro)
   and start/end layers; netclass and Board Setup via sizes are reported; plating is labelled *assumed* unless you set it.
 - **Sources and sinks:** select pads, footprints or vias in KiCad before launching, or click on copper in the viewer.
-  *Match totals* balances the currents; a clear error is shown when there is no conductive path.
+  The *Balance* row keeps the source and sink totals equal; a clear error is shown when there is no conductive path.
 - **2.5-D finite-volume solver** (SciPy sparse, direct or AMG-CG). A 4-layer board with 600 k unknowns solves in about 10 s.
 - **Outputs:** voltage drop (mV), current density |J| (A/mm²), current per width, power density, per-via currents, contact
   voltages, total R, ΔV, power and hotspots. Warnings above 15 A/mm² (caution) and 30 A/mm² (danger) use the maximum
@@ -50,7 +50,7 @@ Version 1.3.2 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 ![PCM](docs/screenshots/pcm_install_completed_kicad10.png)
 
 Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
-[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.3.2).
+[GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.3.3).
 
 **If the repository does not appear after you add it.** *Manage… → +* fetches the URL at once. If that fetch is cancelled
 or fails, KiCad may close the dialog without adding the repository and without a clear error. Try adding the same URL
@@ -69,7 +69,7 @@ Put that object in the `pcm.repositories` array next to the official repository.
 Repositories dialog writes (it is `kicad.json`, not `kicad_common.json`).
 
 ### Option B: drop-in folder
-Download `kicad-current-density-dropin-1.3.2.zip` from the release and unzip it into KiCad's scripting plugins folder, then
+Download `kicad-current-density-dropin-1.3.3.zip` from the release and unzip it into KiCad's scripting plugins folder, then
 *Tools → External Plugins → Refresh Plugins*:
 - Linux: `~/.local/share/kicad/<9.0|10.0>/scripting/plugins/`
 - Windows: `%USERPROFILE%\Documents\KiCad\<ver>\scripting\plugins\`
@@ -104,9 +104,9 @@ That package is therefore not the zero-step option; it is built and schema-valid
 ### Packages
 | Release asset | Runtime | KiCad | Status |
 |---|---|---|---|
-| `kicad-current-density-pcm-1.3.2.zip` | SWIG ActionPlugin | 9.0 – 10.x | built like 1.1.0; a PCM install of 1.1.0 was tested in KiCad 10.0.8 |
-| `kicad-current-density-dropin-1.3.2.zip` | both entries in one folder | 9 / 10 | 1.1.0 drop-in tested in 10.0.8; 9.0.2 was tested with earlier releases |
-| `kicad-current-density-ipc-pcm-1.3.2.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
+| `kicad-current-density-pcm-1.3.3.zip` | SWIG ActionPlugin | 9.0 – 10.x | built like 1.1.0; a PCM install of 1.1.0 was tested in KiCad 10.0.8 |
+| `kicad-current-density-dropin-1.3.3.zip` | both entries in one folder | 9 / 10 | 1.1.0 drop-in tested in 10.0.8; 9.0.2 was tested with earlier releases |
+| `kicad-current-density-ipc-pcm-1.3.3.zip` | IPC API (`plugin.json`, kicad-python) | 9.0+ incl. 11 | built, schema-valid, not run in KiCad |
 
 Package metadata is validated against the official PCM schema (`packaging/`); `pcm/` holds the repository files that
 `scripts/build_pcm_repository.py` generates (sha256, sizes and timestamps).
@@ -121,7 +121,7 @@ Package metadata is validated against the official PCM schema (`packaging/`); `p
    - check the copper, temperature, plating and grid settings
    - add contacts with *Add source (+)* / *Add sink (−)*, then click the map; a click on a pad uses that pad's
      real copper (see below)
-   - set the currents (integer step buttons), press *Match totals*, then **Solve**
+   - select a contact and set *Selected current [A]*, choose how to *Balance*, then **Solve**
 5. Choose the map, layer, palette and scale. Hover to read values, and click to pin probes.
 6. Export PNG, CSV or reports, or use *Overlay on board* (*Remove overlay* undoes it).
 
@@ -139,18 +139,25 @@ an SMD pad sits on its layer only; a through-hole pad has its ring on each layer
 other layers through its plated barrel (drill and layers from the board, like any via). A pad that is already a contact is
 not added twice. The CLI `-c U1.3=+2` form uses the same pad copper.
 
-**Automatic balancing.** *Auto-balance sinks* (on by default) keeps the sinks equal to the sources whenever contacts
-are added, removed or edited. The *Total current* field (0 = use the sum of the source currents) sets the current of the
-circuit; with a value, the unlocked sources are scaled in proportion to their currents to add up to it. Modes:
-*Split equally*, *Split by pad area* (pad copper area, or the circle area of a clicked contact) and *One floating sink
-(remainder)* (the sink chosen with *Use selected as floating sink* takes what the other sinks leave). *Lock / unlock
-selected* marks a contact as a manual override; a current typed into the *Current A* field locks that contact too.
-Locked contacts are never changed and are marked `L` in the list (the floating sink is marked `F`). Several sink pads
-added at once now share the load equally instead of each taking the whole remainder. The balance line under the list
-turns red with the imbalance in A when the currents do not match, and *Solve* then asks: *Balance and solve*,
-*Solve anyway* (the solver then refuses unless normalisation is on) or *Cancel*. *Balance now* (Alt+B) applies the
-chosen mode once, and *Match totals* uses the same rules.
-*Balance to sinks* sets the source currents so the source total equals the total sink current; *Balance to sources* does the reverse for the sinks. Both use the selected split mode, keep locked contacts and are one undo step.
+**Balance (one row).** Two dropdowns under the contact list: *Off / Sinks follow sources / Sources follow sinks* (default:
+sinks follow sources) and the split *Equal / By pad area / Remainder*. It is applied live whenever contacts or currents
+change, so there is no separate *Match totals*, *Balance now* or *Total current* any more: to carry a given total, set
+the source currents and let the sinks follow (or the reverse). *Equal* shares the following side's total equally, *By pad
+area* by copper area (pad area, or the circle area of a clicked contact), *Remainder* lets the selected contact on that
+side take what the others leave (otherwise the last unlocked one). *Lock / unlock selected* marks contacts as a manual
+override; locked contacts (`L` in the list, `F` = remainder contact) are never changed, and a current typed on the side
+that follows locks that contact. If the totals cannot be met (nothing to follow, everything locked, locked contacts above
+the target) the status line says so and nothing changes. An edit and the balancing it causes are one undo step. The line
+below the dropdowns is read-only: *Sources 4 A · Sinks −4 A ✓ balanced* (red with the imbalance otherwise), and *Solve*
+asks *Balance and solve* / *Solve anyway* / *Cancel* when the currents do not match.
+
+**Selected current.** One field, *Selected current [A]* (sources +, sinks −), edits the selected contact(s) in place;
+Ctrl/Shift+click selects several contacts in the list. Ø, layer and mode of a clicked contact are next to it.
+
+**Tooltips.** Every button, field, dropdown, checkbox and list has a hover tip, with the keyboard shortcut where there is
+one (for example *Solve (Enter / F5)*); the list's tip also explains its columns.
+
+![](docs/screenshots/v133_light.png) ![](docs/screenshots/v133_dark.png) ![](docs/screenshots/v133_tooltip.png)
 
 **Power dissipation.** The map list has *Power density [W/mm²]* (next to the existing W/cm² entry). *Power report*
 shows a per-layer and total I²R table (copper thickness, mW, share), the via / plated-barrel dissipation, and a check
@@ -161,7 +168,7 @@ colour image in the IPC version) with the via dissipation labels and the layer /
 overlay* deletes it.
 
 **Layout.** The left side has two tabs: *Net & copper* (nets, copper and material) and *Sources & sinks* (contacts,
-balancing, undo/redo, setups and Solve), so the lock, floating-sink and setup buttons are reachable without scrolling
+balancing, undo/redo, setups and Solve), so the lock, balance and setup controls are reachable without scrolling
 at a typical window size.
 
 **Undo / redo.** Every source and sink edit (add, remove, move, current, lock, mode, balance, loading a setup) is
@@ -169,7 +176,7 @@ recorded. *Undo* / *Redo* buttons, *Ctrl+Z* and *Ctrl+Y* / *Ctrl+Shift+Z*. *Move
 the new position on the map (Esc cancels). A moved pad contact keeps its copper shape, shifted.
 
 **Setups.** *Save setup…* writes a JSON file (`<board>.kcd-setup.json` next to the `.kicad_pcb` by default) with the
-contacts (currents, locks, mode, pad copper), the checked nets, the balance options (auto, mode, total, floating sink),
+contacts (currents, locks, mode, pad copper), the checked nets, the balance options (follow mode, split, remainder contact; files from before 1.3.3 with `auto` / `mode` / `total` are migrated: auto on → *Sinks follow sources*, off → *Off*, floating → *Remainder*),
 the solver settings and the grid choice, and the board file name and SHA-256. *Load setup…* restores it and warns if the
 board file changed since the setup was saved (different hash) or has another name.
 

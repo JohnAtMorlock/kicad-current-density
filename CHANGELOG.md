@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.3 (2026-12-08)
+- **Streamlined left panel.** Flow is now top to bottom: add contacts, *Selected contact* (one *Selected current [A]* field
+  plus Ø / layer / mode, *Lock / unlock*), *Balance*, Undo / Redo / Save / Load, then Solve. Controls on the
+  *Sources & sinks* tab: 26 → 20 (buttons 18 → 13, fields 3 → 2, check box 1 → 0, dropdowns 3 → 4).
+- **One Balance row** replaces *Auto-balance* check box, split dropdown, *Match totals*, *Balance now*, *Balance to sinks*,
+  *Balance to sources*, *Use selected as floating sink* and *Total current A*: mode *Off / Sinks follow sources / Sources
+  follow sinks* and split *Equal / By pad area / Remainder*, applied live (new `balance.apply_follow`, built on
+  `balance_side`). Locked contacts are kept; impossible targets show a status message and change nothing; an edit and
+  its balancing are one undo step. The balance line is read-only: *Sources 4 A · Sinks −4 A ✓ balanced*.
+- **Selected current [A]** edits the selected contact(s) in place (multi-select in the list); a current typed on the
+  following side locks that contact.
+- **Setups from before 1.3.3 still load:** `auto` / `mode` / `total_current_a` are migrated (auto on → sinks follow
+  sources, off → Off; floating → Remainder); new files also keep the old keys for older versions.
+- **Tooltips** on every button, field, dropdown, checkbox and list (with shortcuts); composite widgets carry the tip on
+  their inner windows, and the contact list's tip explains its columns.
+- Includes the CI fix that skips the solver progress test where `pcbnew` is not installed.
+
 ## 1.3.2 (2026-12-08)
 - **Balance to sinks / Balance to sources.** Two buttons under the Auto-balance row. *Balance to sinks* sets the
   source currents so the source total equals the total sink current; *Balance to sources* sets the sink currents so the

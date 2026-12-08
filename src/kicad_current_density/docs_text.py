@@ -10,8 +10,10 @@ HELP = """KiCad Current Density – quick help
    • In KiCad: select pads / footprints / vias before launching (or press "Add KiCad selection").
    • In this window: press "Add source" or "Add sink", then click on copper of the active layer; a click on a pad
      uses that pad's real copper. "Add pads from list…" (Ctrl+P) picks REF.PAD entries from a filtered list.
-   Edit the current and diameter of the selected contact. Sources are +A, sinks are −A.
-   "Match totals" scales the sinks so they equal the sources.
+   Select a contact (Ctrl/Shift+click for several) and set "Selected current [A]". Sources are +A, sinks are −A.
+   "Balance" keeps the totals equal live: "Sinks follow sources" (default) or "Sources follow sinks", shared
+   Equal / By pad area / Remainder (the selected contact takes what the others leave); "Off" keeps typed values.
+   Locked contacts (Lock / unlock) are never changed, and typing a current on the following side locks it.
 4. Press Solve. Results appear as heat maps; choose the map, layer, palette and linear/log scale.
 5. Hover to read values; click (with no placement mode active) to pin a probe.
 6. Export: heat-map PNG (dark UI or light print style, with colour bar, rulers and metadata),

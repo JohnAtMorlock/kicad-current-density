@@ -1,0 +1,79 @@
+"""Viewer balance row, selected-current field and tooltips. Needs wxPython and a display: set KCD_GUI_TESTS=1."""
+import os
+import time
+
+import pytest
+
+pytest.importorskip("wx")
+pytestmark = pytest.mark.skipif(os.environ.get("KCD_GUI_TESTS") != "1", reason="set KCD_GUI_TESTS=1 (needs a display)")
+
+BOARD = "examples/kcd_test_board/kcd_test_board.kicad_pcb"
+
+
+@pytest.fixture(scope="module")
+def frame():
+    import wx
+    from kicad_current_density import padpick, viewer
+    from kicad_current_density.loader import load
+    snap = load(BOARD)[0]
+    app = wx.App(False)
+    f = viewer.ViewerFrame(snap, nets=["T5"])
+    f.Show()
+    end = time.time() + 1
+    while time.time() < end:
+        app.Yield(); time.sleep(0.02)
+    pads = {p.label: p for p in snap.pads}
+    yield f, pads, padpick
+    f.Destroy()
+
+
+def cur(f):
+    return [round(c.current, 6) for c in f.contacts]
+
+
+def test_balance_row_live_and_one_undo_step(frame):
+    f, pads, padpick = frame
+    f.on_clear_contacts(None)
+    padpick.add_pads(f.contacts, [pads["S5A.1"]], True); padpick.add_pads(f.contacts, [pads["S5B.1"]], False)
+    f.contacts[0].current = 3; f.contacts[1].current = -1
+    f._refresh_contacts(select=0)
+    assert f._follow() == "sinks" and f._split() == "equal"
+    f._rebalance()
+    assert cur(f) == [3, -3]
+    n = len(f.undo_stack.undo)
+    f.c_cur.SetValue(5.0)
+    f.on_contact_edit(object())
+    assert cur(f) == [5, -5] and len(f.undo_stack.undo) == n + 1          # edit + balancing = one step
+    f.on_undo(None)
+    assert cur(f) == [3, -3]
+
+
+def test_typing_on_following_side_locks_and_off_mode_keeps_values(frame):
+    f, pads, padpick = frame
+    f.on_clear_contacts(None)
+    padpick.add_pads(f.contacts, [pads["S5A.1"]], True); padpick.add_pads(f.contacts, [pads["S5B.1"]], False)
+    f.contacts[0].current = 4; f.contacts[1].current = -4
+    f._refresh_contacts(select=1)
+    f.c_cur.SetValue(-2.0); f.on_contact_edit(object())
+    assert f.contacts[1].locked and cur(f) == [4, -2]                        # sink typed by hand: locked, not overwritten
+    f.bal_follow.SetSelection(0); f.on_balance_option("balance mode")
+    f._refresh_contacts(select=0)
+    f.c_cur.SetValue(9.0); f.on_contact_edit(object())
+    assert cur(f) == [9, -2]                                                  # Off: nothing follows
+    f.bal_follow.SetSelection(1)
+
+
+def test_every_control_has_a_tooltip(frame):
+    import wx
+    f, _, _ = frame
+    kinds = (wx.Button, wx.ToggleButton, wx.CheckBox, wx.SpinCtrlDouble, wx.ComboBox, wx.Choice, wx.ListCtrl,
+             wx.CheckListBox, wx.SearchCtrl, wx.TextCtrl, wx.RadioBox)
+    missing = []
+    stack = [f]
+    while stack:
+        w = stack.pop()
+        stack.extend(w.GetChildren())
+        if isinstance(w, kinds) and not isinstance(w.GetParent(), (wx.SpinCtrlDouble, wx.ComboBox, wx.SearchCtrl)) \
+                and not w.GetToolTipText():
+            missing.append(w.GetLabel() or type(w).__name__)
+    assert not missing, missing

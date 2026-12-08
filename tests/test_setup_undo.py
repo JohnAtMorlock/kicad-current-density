@@ -64,11 +64,13 @@ def test_setup_save_load_round_trip(tmp_path):
     path = tmp_path / "s.kcd-setup.json"
     cs = contacts()
     setup.save_setup(str(path), contacts=cs, nets=["VIA25"], settings={"cell_mm": 0.05, "grid_choice": "0.05"},
-                     auto=True, balance_mode="area", total=4.0, floating=1, board_path=BOARD)
+                     follow="sources", split="area", floating=1, board_path=BOARD)
     d = setup.load_setup(str(path))
     norm = lambda cs_: [{**setup._contact_to_dict(c)} for c in cs_]
     assert norm(d["contact_objects"]) == norm(cs)
-    assert d["balance"] == {"auto": True, "mode": "area", "total_current_a": 4.0, "floating_index": 1}
+    assert d["balance"] == {"follow": "sources", "split": "area", "floating_index": 1,
+                            "auto": True, "mode": "area", "total_current_a": 0.0}
+    assert d["balance_migrated"] == {"follow": "sources", "split": "area", "floating_index": 1}
     assert d["nets"] == ["VIA25"] and d["settings"]["grid_choice"] == "0.05"
     assert d["board"]["name"] == "kcd_test_board.kicad_pcb" and len(d["board"]["sha256"]) == 64
     assert setup.board_check(d["board"], BOARD) == ""
