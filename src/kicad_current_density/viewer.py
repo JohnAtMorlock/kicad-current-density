@@ -6,6 +6,7 @@ or IPC plugin) with a `hooks` object that talks to the board.
 """
 from __future__ import annotations
 
+import copy
 import math
 import os
 import threading
@@ -448,14 +449,14 @@ class ViewerFrame(wx.Frame):
         self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=80)
         e.Add(self.c_dia)
         e.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.c_layer = wx.Choice(P, choices=[])
+        self.c_layer = wx.ComboBox(P, choices=[], style=wx.CB_READONLY)
         _style(self.c_layer, FIELD)
-        self.c_layer.Bind(wx.EVT_CHOICE, self.on_contact_edit)
+        self.c_layer.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
         e.Add(self.c_layer)
         e.Add(self._label(P, "Mode"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.c_mode = wx.Choice(P, choices=["equipotential", "uniform"])
+        self.c_mode = wx.ComboBox(P, choices=["equipotential", "uniform"], style=wx.CB_READONLY)
         _style(self.c_mode, FIELD)
-        self.c_mode.Bind(wx.EVT_CHOICE, self.on_contact_edit)
+        self.c_mode.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
         e.Add(self.c_mode)
         L.Add(e, 0, wx.ALL, 3)
         bh2 = wx.BoxSizer(wx.HORIZONTAL)
@@ -496,7 +497,17 @@ class ViewerFrame(wx.Frame):
         self.total_cur.Bind(wx.EVT_TEXT_ENTER, lambda e: self._rebalance())
         ab.Add(self.total_cur)
         ab.Add(self._btn(P, "&Balance now", self.on_balance_now, "Balance the unlocked sinks (Alt+B)"), 0, wx.EXPAND)
+        bb = wx.BoxSizer(wx.HORIZONTAL)
+        self.b_to_sinks = self._btn(P, "Balance to sin&ks", self.on_balance_to_sinks,
+                                    "Set the source currents so the source total equals the total sink current.\n"
+                                    "Uses the selected split mode; locked sources keep their value.")
+        self.b_to_sources = self._btn(P, "Balance to so&urces", self.on_balance_to_sources,
+                                      "Set the sink currents so the sink total equals the total source current.\n"
+                                      "Uses the selected split mode; locked sinks keep their value.")
+        bb.Add(self.b_to_sinks, 1, wx.RIGHT, 4)
+        bb.Add(self.b_to_sources, 1)
         L.Add(ab, 0, wx.EXPAND | wx.ALL, 3)
+        L.Add(bb, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 3)
         lk = wx.BoxSizer(wx.HORIZONTAL)
         self.b_lock = self._btn(P, "Lock / unlock selected", self.on_toggle_lock,
                                 "Manual override: a locked contact keeps its current when balancing")
@@ -994,6 +1005,28 @@ class ViewerFrame(wx.Frame):
     def on_balance_now(self, evt):
         self._checkpoint("balance")
         self._rebalance(force=True)
+
+    def _balance_to(self, side):
+        bs = balance.balance_state(self.contacts)
+        target = bs.sinks if side == "sources" else bs.sources
+        before = [c.current for c in self.contacts]
+        snapshot = copy.deepcopy(self._edit_state("balance to " + side))   # pushed only if something changes
+        ok, msg = balance.balance_side(self.contacts, target, side, self._balance_mode(), self.float_contact)
+        if ok and [c.current for c in self.contacts] != before:
+            self.undo_stack.push(snapshot)
+            self._update_undo_buttons()
+            self.result = None
+        self.SetStatusText(msg)
+        sel = self._sel_contact()
+        self._refresh_contacts(select=sel)
+        self._update_balance_label()
+        self.redraw()
+
+    def on_balance_to_sinks(self, evt):
+        self._balance_to("sources")
+
+    def on_balance_to_sources(self, evt):
+        self._balance_to("sinks")
 
     def on_toggle_lock(self, evt):
         i = self._sel_contact()

@@ -144,3 +144,57 @@ def _split(items: List, amount: float, mode: str) -> None:
         w = [1.0] * len(items); tot = float(len(items))
     for c, wi in zip(items, w):
         c.current = sign * amount * wi / tot
+
+
+def balance_side(contacts: List, target_total: float, side: str, mode: str = "equal", floating=None):
+    """Set the currents of one side so that side's total equals ``target_total`` (a positive magnitude, A).
+
+    ``side`` is "sources" (positive currents) or "sinks" (negative currents). Locked contacts on that side keep
+    their value; the unlocked ones share the remainder according to ``mode`` (equal / area / floating = one
+    contact takes the remainder). Works on copies first: if the side is empty, everything on it is locked, or the
+    locked contacts already exceed the target, nothing is changed. Returns ``(ok, message)``.
+    """
+    if side not in ("sources", "sinks"):
+        raise ValueError("side must be 'sources' or 'sinks'")
+    if mode not in MODES:
+        raise ValueError(f"unknown balance mode {mode}")
+    sign = 1.0 if side == "sources" else -1.0
+    name = "sources" if side == "sources" else "sinks"
+    group = [c for c in contacts if (c.current > 0 if side == "sources" else c.current < 0)]
+    target = float(target_total)
+    if not group:
+        return False, f"No {name} to adjust"
+    if target <= 0:
+        return False, f"The other side carries 0 A, so the {name} cannot be balanced to it"
+    locked = sum(abs(c.current) for c in group if is_locked(c))
+    free = [c for c in group if not is_locked(c)]
+    if not free:
+        return False, f"All {name} are locked (at {locked:.4g} A); nothing changed"
+    rest = target - locked
+    if rest <= 1e-12 * max(target, 1.0):
+        return False, (f"Locked {name} already carry {locked:.4g} A, not less than the target {target:.4g} A; "
+                       "nothing changed")
+    new = {}
+    if mode == "floating":
+        fl = floating if floating in free else (free[0] if len(free) == 1 else None)
+        if fl is None:
+            return False, f"Select the floating contact among the {name} in the list, or pick another split mode"
+        others = sum(abs(c.current) for c in group if c is not fl and not is_locked(c))
+        rem = rest - others
+        if rem <= 0:
+            return False, f"The other {name} already take {others:.4g} A; the floating contact cannot take a negative remainder"
+        new[id(fl)] = sign * rem
+    else:
+        if mode == "area":
+            w = [contact_area(c) for c in free]
+        else:
+            w = [1.0] * len(free)
+        tot = sum(w)
+        if tot <= 0:
+            w = [1.0] * len(free); tot = float(len(free))
+        for c, wi in zip(free, w):
+            new[id(c)] = sign * rest * wi / tot
+    for c in free:
+        if id(c) in new:
+            c.current = new[id(c)]
+    return True, f"{name.capitalize()} set to {target:.4g} A ({len(free)} adjusted, {len(group) - len(free)} locked)"

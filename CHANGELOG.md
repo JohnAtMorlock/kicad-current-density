@@ -1,6 +1,13 @@
 # Changelog
 
 ## 1.3.2 (2026-12-08)
+- **Balance to sinks / Balance to sources.** Two buttons under the Auto-balance row. *Balance to sinks* sets the
+  source currents so the source total equals the total sink current; *Balance to sources* sets the sink currents so the
+  sink total equals the total source current. Both use the selected split mode (equal / pad area / remainder), keep
+  locked contacts, change nothing (with a status message) if the target side is empty or all locked, and are one undo
+  step per click. New pure function `balance.balance_side`.
+- **Dropdown text.** The left panel's Layer and Mode dropdowns are read-only combo boxes, so their text is visible in a
+  light GTK theme.
 - **Dark-theme contrast.** New `theme` helper: text-entry and list controls (TextCtrl, SpinCtrlDouble, Choice,
   ComboBox, SearchCtrl, ListCtrl and their inner text windows) whose background is dark get explicit white text, in
   the viewer and the dialogs. Light backgrounds are unchanged.

@@ -150,6 +150,7 @@ added at once now share the load equally instead of each taking the whole remain
 turns red with the imbalance in A when the currents do not match, and *Solve* then asks: *Balance and solve*,
 *Solve anyway* (the solver then refuses unless normalisation is on) or *Cancel*. *Balance now* (Alt+B) applies the
 chosen mode once, and *Match totals* uses the same rules.
+*Balance to sinks* sets the source currents so the source total equals the total sink current; *Balance to sources* does the reverse for the sinks. Both use the selected split mode, keep locked contacts and are one undo step.
 
 **Power dissipation.** The map list has *Power density [W/mm²]* (next to the existing W/cm² entry). *Power report*
 shows a per-layer and total I²R table (copper thickness, mW, share), the via / plated-barrel dissipation, and a check
