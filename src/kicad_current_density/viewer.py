@@ -19,7 +19,7 @@ matplotlib.use("WXAgg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
 
-from . import keys, padpick, physics, report, __version__
+from . import balance, keys, padpick, physics, power, report, __version__
 from .contacts import match_totals
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
@@ -36,9 +36,9 @@ WARN_Y = wx.Colour(255, 205, 60)
 WARN_R = wx.Colour(255, 85, 75)
 OK_G = wx.Colour(120, 210, 120)
 
-QUANTITY_KEYS = ["drop", "j", "k", "p", "copper"]
+QUANTITY_KEYS = ["drop", "j", "k", "pmm", "p", "copper"]
 QUANTITY_LABELS = ["Voltage drop [mV]", "|J| current density [A/mm²]", "Current per width [A/mm]",
-                   "Power density [W/cm²]", "Copper (coverage)"]
+                   "Power density [W/mm²]", "Power density [W/cm²]", "Copper (coverage)"]
 RESOLUTIONS = ["Auto", "0.05", "0.075", "0.1", "0.15", "0.2", "0.25", "0.35", "0.5"]
 
 
@@ -367,7 +367,7 @@ class ViewerFrame(wx.Frame):
                             "Select pads, footprints or vias in the PCB editor first"), 0, wx.EXPAND | wx.ALL, 3)
         self.clist = wx.ListCtrl(P, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 130))
         _style(self.clist, FIELD)
-        for i, (c, w) in enumerate((("Contact", 120), ("I [A]", 62), ("Layer", 80), ("Ø mm", 48), ("Mode", 60))):
+        for i, (c, w) in enumerate((("Contact", 112), ("I [A]", 62), ("Layer", 76), ("Ø mm", 44), ("Mode", 56), ("Lock", 40))):
             self.clist.InsertColumn(i, c, width=w)
         self.clist.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_contact_sel)
         L.Add(self.clist, 0, wx.EXPAND | wx.ALL, 3)
@@ -397,6 +397,37 @@ class ViewerFrame(wx.Frame):
         L.Add(bh2, 0, wx.EXPAND | wx.ALL, 3)
         self.balance_lbl = self._label(P, "", color=MUTED)
         L.Add(self.balance_lbl, 0, wx.ALL, 3)
+        ab = wx.FlexGridSizer(0, 3, 4, 6)
+        self.cb_auto = wx.CheckBox(P, label="Auto-balance sinks"); self.cb_auto.SetValue(True); _style(self.cb_auto)
+        self.cb_auto.SetToolTip("Keep the sinks balanced to the sources (or to the total) whenever contacts change. "
+                                "Locked contacts are never changed.")
+        self.cb_auto.Bind(wx.EVT_CHECKBOX, lambda e: self._rebalance())
+        ab.Add(self.cb_auto, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.bal_mode = wx.Choice(P, choices=balance.MODE_LABELS); self.bal_mode.SetSelection(0); _style(self.bal_mode, FIELD)
+        self.bal_mode.SetToolTip("How the unlocked sinks share the current:\n"
+                                 "equally, by pad area, or one floating sink that takes the remainder")
+        self.bal_mode.Bind(wx.EVT_CHOICE, lambda e: self._rebalance())
+        ab.Add(self.bal_mode, 0, wx.EXPAND)
+        ab.Add((1, 1))
+        ab.Add(self._label(P, "Total current A"), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.total_cur = self._spin(P, 0.0, 0, 10000, 3, 1.0)
+        self.total_cur.SetToolTip("Total current of the circuit. 0 = use the sum of the source currents. "
+                                  "With a value, the unlocked sources are scaled to add up to it.")
+        self.total_cur.Bind(wx.EVT_SPINCTRLDOUBLE, lambda e: self._rebalance())
+        self.total_cur.Bind(wx.EVT_TEXT_ENTER, lambda e: self._rebalance())
+        ab.Add(self.total_cur)
+        ab.Add(self._btn(P, "&Balance now", self.on_balance_now, "Balance the unlocked sinks (Alt+B)"), 0, wx.EXPAND)
+        L.Add(ab, 0, wx.EXPAND | wx.ALL, 3)
+        lk = wx.BoxSizer(wx.HORIZONTAL)
+        self.b_lock = self._btn(P, "Lock / unlock selected", self.on_toggle_lock,
+                                "Manual override: a locked contact keeps its current when balancing")
+        lk.Add(self.b_lock, 1, wx.RIGHT, 3)
+        self.b_float = self._btn(P, "Use selected as floating sink", self.on_set_floating,
+                                 "In 'floating' mode this sink takes what the other sinks leave")
+        lk.Add(self.b_float, 1)
+        L.Add(lk, 0, wx.EXPAND | wx.ALL, 3)
+        self.float_contact = None
+        self._balance_notes = []
 
         # solve
         self._section(L, P, "4  Compute")
@@ -477,9 +508,14 @@ class ViewerFrame(wx.Frame):
         eg.Add(self._btn(P, "Grid CSV…", self.on_export_csv), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Data report…", self.on_export_report), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Probe report…", self.on_export_probes), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Po&wer report", self.on_power_report,
+                         "Per-layer and total I²R table, check against I·ΔV, per-via / barrel dissipation"), 0, wx.EXPAND)
         if self.hooks is not None:
             eg.Add(self._btn(P, "Overlay on board", self.on_overlay, "Place the current map as an image on a User layer"), 0, wx.EXPAND)
             eg.Add(self._btn(P, "Remove overlay", self.on_remove_overlay), 0, wx.EXPAND)
+            eg.Add(self._btn(P, "Power overlay on board", self.on_power_overlay,
+                             "Power density map (W/mm²) of the displayed layer, via dissipation and power table on a User layer"), 0, wx.EXPAND)
+            eg.Add(self._btn(P, "Remove power overlay", self.on_remove_power_overlay), 0, wx.EXPAND)
         L.Add(eg, 0, wx.EXPAND | wx.ALL, 3)
 
         # help
@@ -742,6 +778,7 @@ class ViewerFrame(wx.Frame):
                 k = sum(1 for c in self.contacts if (c.current > 0) == src) + 1
                 c = Contact(f"{'S' if src else 'K'}{k}", cur, [layer], x, y, float(self.c_dia.GetValue() or 1.0))
             self.contacts.append(c)
+            self._rebalance()
             self._refresh_contacts(select=len(self.contacts) - 1)
             self.result = None if False else self.result
             self.redraw()
@@ -775,17 +812,62 @@ class ViewerFrame(wx.Frame):
             self.clist.SetItem(i, 2, "/".join(c.layers) if len(c.layers) <= 2 else f"{len(c.layers)} layers")
             self.clist.SetItem(i, 3, "pad" if c.polys else f"{c.diameter:g}")
             self.clist.SetItem(i, 4, c.mode[:5])
+            self.clist.SetItem(i, 5, ("L" if getattr(c, "locked", False) else "") + (" F" if c is self.float_contact else ""))
             self.clist.SetItemTextColour(i, WARN_R if c.current > 0 else wx.Colour(90, 160, 255))
         if select is not None and 0 <= select < len(self.contacts):
             self.clist.Select(select)
-        s = sum(c.current for c in self.contacts if c.current > 0)
-        k = -sum(c.current for c in self.contacts if c.current < 0)
-        if self.contacts:
-            ok = abs(s - k) <= 1e-9 * max(s, k, 1)
-            self.balance_lbl.SetLabel(f"Sources {s:.4g} A, sinks {k:.4g} A " + ("✓ balanced" if ok else "✗ unbalanced – use Match totals"))
-            self.balance_lbl.SetForegroundColour(OK_G if ok else WARN_Y)
-        else:
-            self.balance_lbl.SetLabel("No contacts yet")
+        self._update_balance_label()
+
+    def _total(self):
+        v = float(self.total_cur.GetValue()) if hasattr(self, "total_cur") else 0.0
+        return v if v > 0 else None
+
+    def _update_balance_label(self):
+        st = balance.balance_state(self.contacts, self._total())
+        txt = st.text()
+        if self._total() and self.contacts:
+            txt += f"   (total set: {self._total():g} A)"
+        if self._balance_notes:
+            txt += "\n" + "\n".join(self._balance_notes)
+        self.balance_lbl.SetLabel(txt)
+        self.balance_lbl.SetForegroundColour(OK_G if st.ok else WARN_R)
+        self.balance_lbl.Wrap(340)
+
+    def _balance_mode(self):
+        return balance.MODES[max(0, self.bal_mode.GetSelection())]
+
+    def _rebalance(self, force=False):
+        """Apply automatic balancing if it is on (or forced)."""
+        if not (force or self.cb_auto.GetValue()):
+            self._update_balance_label()
+            return
+        self._balance_notes = balance.balance(self.contacts, self._balance_mode(), self._total(), self.float_contact)
+        self.result = None if self._balance_notes else self.result
+        sel = self._sel_contact()
+        self._refresh_contacts(select=sel)
+        i = self._sel_contact()
+        if i is not None:
+            self.c_cur.SetValue(self.contacts[i].current)
+        self.redraw()
+
+    def on_balance_now(self, evt):
+        self._rebalance(force=True)
+
+    def on_toggle_lock(self, evt):
+        i = self._sel_contact()
+        if i is None:
+            self.SetStatusText("Select a contact in the list first"); return
+        c = self.contacts[i]
+        c.locked = not getattr(c, "locked", False)
+        self._refresh_contacts(select=i)
+
+    def on_set_floating(self, evt):
+        i = self._sel_contact()
+        if i is None or self.contacts[i].current >= 0:
+            self.SetStatusText("Select a sink in the list first"); return
+        self.float_contact = self.contacts[i]
+        self.bal_mode.SetSelection(balance.MODES.index("floating"))
+        self._rebalance(force=True)
 
     def _sel_contact(self):
         i = self.clist.GetFirstSelected()
@@ -814,23 +896,32 @@ class ViewerFrame(wx.Frame):
             if ln:
                 c.layers = [ln]
         c.mode = self.c_mode.GetStringSelection() or "equipotential"
+        if evt is not None and self.cb_auto.GetValue() and not getattr(c, "locked", False):
+            c.locked = True           # a typed current is a manual override
+            self.SetStatusText(f"{c.name}: current set by hand, contact locked (Lock / unlock to release)")
+        self._rebalance()
         self._refresh_contacts(select=i)
         self.redraw()
 
     def on_match(self, evt):
-        match_totals(self.contacts, "sources")
+        self._balance_notes = balance.balance(self.contacts, self._balance_mode(), self._total(), self.float_contact)
         self._refresh_contacts(select=self._sel_contact())
         self.redraw()
 
     def on_remove_contact(self, evt):
         i = self._sel_contact()
         if i is not None:
+            if self.contacts[i] is self.float_contact:
+                self.float_contact = None
             del self.contacts[i]
+            self._rebalance()
             self._refresh_contacts()
             self.redraw()
 
     def on_clear_contacts(self, evt):
         self.contacts = []
+        self.float_contact = None
+        self._balance_notes = []
         self._refresh_contacts()
         self.redraw()
 
@@ -852,6 +943,7 @@ class ViewerFrame(wx.Frame):
         if not new:
             self.SetStatusText("Those pads are already contacts")
             return
+        self._rebalance()
         self._refresh_contacts(select=len(self.contacts) - 1)
         self.SetStatusText(f"Added {len(new)} pad(s) as {'sources' if dlg.is_source else 'sinks'}")
         self.redraw()
@@ -871,6 +963,7 @@ class ViewerFrame(wx.Frame):
             if c.current == 0:
                 c.current = 1.0 if not any(x.current > 0 for x in self.contacts) else -1.0
             self.contacts.append(c)
+        self._rebalance()
         self._refresh_contacts(select=len(self.contacts) - 1)
         self.redraw()
 
@@ -901,6 +994,20 @@ class ViewerFrame(wx.Frame):
         nets = self._checked_nets()
         if not nets:
             wx.MessageBox("Select at least one net.", "Solve"); return
+        bs = balance.balance_state(self.contacts, self._total())
+        if self.contacts and bs.sources > 0 and bs.sinks > 0 and not bs.ok:
+            dlg = wx.MessageDialog(self, bs.text() + ".\n\nBalance the unlocked sinks before solving?",
+                                   "Currents do not balance", wx.YES_NO | wx.CANCEL | wx.ICON_WARNING)
+            dlg.SetYesNoLabels("&Balance and solve", "Solve &anyway")
+            r = dlg.ShowModal(); dlg.Destroy()
+            if r == wx.ID_CANCEL:
+                self.SetStatusText("Solve cancelled: currents unbalanced"); return
+            if r == wx.ID_YES:
+                self._rebalance(force=True)
+                bs = balance.balance_state(self.contacts, self._total())
+                if not bs.ok:
+                    wx.MessageBox(bs.text() + "\n" + "\n".join(self._balance_notes), "Still unbalanced", wx.ICON_WARNING)
+                    return
         st = self._settings()
         contacts = [Contact(**c.__dict__) for c in self.contacts]
         self.busy = True
@@ -1020,6 +1127,25 @@ class ViewerFrame(wx.Frame):
             path = self._ask("Export probe report", self._base() + "_probes.csv", "CSV (*.csv)|*.csv")
             if path:
                 report.write_probe_report(self.result, self.probes, path); self.SetStatusText(f"Saved {path}")
+
+    def on_power_report(self, evt):
+        if self._need_result():
+            TextDialog(self, "Power dissipation", power.power_report_text(self.result)).ShowModal()
+
+    def on_power_overlay(self, evt):
+        if self._need_result():
+            try:
+                msg = self.hooks.power_overlay(self.result, self.layer.GetStringSelection())
+                self.SetStatusText(msg or "Power overlay placed")
+            except Exception as ex:
+                wx.MessageBox(f"Power overlay failed:\n{ex}\n{traceback.format_exc()}", "Power overlay", wx.ICON_ERROR)
+
+    def on_remove_power_overlay(self, evt):
+        try:
+            n = self.hooks.remove_power_overlay()
+            self.SetStatusText(f"Removed {n} power overlay item(s)")
+        except Exception as ex:
+            wx.MessageBox(f"Remove failed:\n{ex}", "Power overlay", wx.ICON_ERROR)
 
     def on_overlay(self, evt):
         if self._need_result():

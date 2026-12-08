@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **Automatic balancing.** *Auto-balance sinks* keeps the sinks equal to the sources (or to a *Total current* that also
+  scales the unlocked sources). Modes: split equally, split by pad area, one floating sink that takes the remainder.
+  Locked contacts are a manual override (typing a current locks the contact). The imbalance is shown in red in A, and
+  *Solve* asks before solving unbalanced currents. Several sink pads added at once now share the load instead of each
+  taking the whole remainder. New module `balance`.
+- **Power dissipation.** New *Power density [W/mm²]* map, *Power report* (per-layer and total I²R table, via / barrel
+  dissipation, check against I·ΔV) also included in the data report, and *Power overlay on board* (User layer).
+  VIA25 at 4 A: total 121.1 mW = I·ΔV.
 - **Buttons and keys.** Clear *Add source (+)*, *Add sink (−)*, *Remove*, *Solve* and *Add pads from list…* buttons with
   tooltips and Alt-accelerators. Enter solves (OK in dialogs), Escape cancels the current tool or dialog, Delete or
   Backspace removes the selected source or sink (text fields keep their keys); F5 solves, Ctrl+1 / Ctrl+2 / Ctrl+P start

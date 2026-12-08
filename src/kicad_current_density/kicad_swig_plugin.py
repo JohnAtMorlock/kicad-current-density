@@ -26,6 +26,14 @@ class SwigHooks:
         from .kicad_overlay import remove_overlay
         return remove_overlay(self.board)
 
+    def power_overlay(self, result, layer):
+        from .kicad_overlay import add_power_overlay
+        return add_power_overlay(self.board, result, layer)
+
+    def remove_power_overlay(self):
+        from .kicad_overlay import remove_power_overlay
+        return remove_power_overlay(self.board)
+
 
 def _ensure_deps(parent=None) -> bool:
     """numpy/scipy/matplotlib: use KiCad's Python if it has them, else the plugin's private folder, else fetch them

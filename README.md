@@ -136,6 +136,26 @@ an SMD pad sits on its layer only; a through-hole pad has its ring on each layer
 other layers through its plated barrel (drill and layers from the board, like any via). A pad that is already a contact is
 not added twice. The CLI `-c U1.3=+2` form uses the same pad copper.
 
+**Automatic balancing.** *Auto-balance sinks* (on by default) keeps the sinks equal to the sources whenever contacts
+are added, removed or edited. The *Total current* field (0 = use the sum of the source currents) sets the current of the
+circuit; with a value, the unlocked sources are scaled in proportion to their currents to add up to it. Modes:
+*Split equally*, *Split by pad area* (pad copper area, or the circle area of a clicked contact) and *One floating sink
+(remainder)* (the sink chosen with *Use selected as floating sink* takes what the other sinks leave). *Lock / unlock
+selected* marks a contact as a manual override; a current typed into the *Current A* field locks that contact too.
+Locked contacts are never changed and are marked `L` in the list (the floating sink is marked `F`). Several sink pads
+added at once now share the load equally instead of each taking the whole remainder. The balance line under the list
+turns red with the imbalance in A when the currents do not match, and *Solve* then asks: *Balance and solve*,
+*Solve anyway* (the solver then refuses unless normalisation is on) or *Cancel*. *Balance now* (Alt+B) applies the
+chosen mode once, and *Match totals* uses the same rules.
+
+**Power dissipation.** The map list has *Power density [W/mm²]* (next to the existing W/cm² entry). *Power report*
+shows a per-layer and total I²R table (copper thickness, mW, share), the via / plated-barrel dissipation, and a check
+line comparing the total with I·ΔV, followed by the vias / barrels with the largest dissipation (current, barrel
+resistance, mW). The data report (TXT and JSON) contains the same table. In KiCad, *Power overlay on board* puts the
+power density of the displayed layer on a User layer (iso-lines with mW/mm² labels in the ActionPlugin version, the
+colour image in the IPC version) with the via dissipation labels and the layer / total power text; *Remove power
+overlay* deletes it.
+
 Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3.4=-5 --cell 0.1 --out results/`
 (also `nets`, `pads`, `view`, `snapshot`; contact spec `U1.3=+2`, `J1=-2`, `@x,y,F.Cu,1.5=+1`).
 

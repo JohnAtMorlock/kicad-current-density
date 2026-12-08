@@ -245,6 +245,12 @@ class IpcHooks:
         self.created = [m.id for m in made]
         return f"Heat-map image placed on User.9 ({report.QUANTITIES[q][0]} {lo:.3g}–{hi:.3g} {report.QUANTITIES[q][1]})"
 
+    def power_overlay(self, result, layer):
+        return self.overlay(result, layer, "pmm", False, "Red-hot / blue-cold")
+
+    def remove_power_overlay(self):
+        return self.remove_overlay()
+
     def remove_overlay(self):
         n = len(self.created)
         if self.created:

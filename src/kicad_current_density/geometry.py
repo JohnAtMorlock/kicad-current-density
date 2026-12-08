@@ -89,6 +89,7 @@ class Contact:
     diameter: float = 1.0        # circular contact (TraceHeat default 1 mm)
     polys: Dict[str, List[Polygon]] = field(default_factory=dict)  # pad-shaped contact (overrides circle)
     mode: str = "equipotential"  # equipotential (soldered lead / ideal terminal) | uniform (uniform injection)
+    locked: bool = False         # manual override: automatic balancing leaves this current unchanged
 
     @property
     def is_source(self) -> bool:

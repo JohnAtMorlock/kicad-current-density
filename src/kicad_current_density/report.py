@@ -16,6 +16,7 @@ QUANTITIES = {
     "j": ("|J| current density", "A/mm²"),
     "k": ("Current per width", "A/mm"),
     "p": ("Power density", "W/cm²"),
+    "pmm": ("Power density", "W/mm²"),
     "copper": ("Copper coverage", ""),
 }
 PALETTES = ["Red-hot / blue-cold", "White-hot", "Black-hot", "Monochrome red", "Viridis (print-safe)"]
@@ -54,6 +55,8 @@ def field(result, layer: str, q: str) -> np.ndarray:
         return result.k_amm[layer]
     if q == "p":
         return result.p_wmm2[layer] * 100.0      # W/mm^2 -> W/cm^2
+    if q == "pmm":
+        return result.p_wmm2[layer]
     if q == "copper":
         c = result.coverage[layer].copy()
         c[c < result.settings.min_coverage] = np.nan
@@ -327,9 +330,16 @@ def report_dict(result, contacts=(), board_name="") -> dict:
                   "current_a": v.current, "r_barrel_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3}
                  for v in result.vias if v.current > 1e-6][:200],
         "hotspots": result.hotspots,
+        "power_table": power_table_json(result),
         "warnings": result.warnings,
         "info": {k: (float(v) if isinstance(v, (np.floating,)) else v) for k, v in result.info.items()},
     }
+
+
+def power_table_json(result) -> dict:
+    from . import power
+    t = power.power_table(result)
+    return {**t, "vias": power.via_rows(result, 200)}
 
 
 def write_report(result, path_base, contacts=(), board_name=""):
@@ -366,6 +376,9 @@ def write_report(result, path_base, contacts=(), board_name=""):
     L.append(f"Peak |J| (excl. contacts, mesh-dependent) {t['j_peak_amm2']:.4g} A/mm² at {t.get('j_peak_layer', '?')} "
              f"({t.get('j_peak_x', 0):.2f}, {t.get('j_peak_y', 0):.2f}) mm")
     L.append(f"Peak current per width  {t['k_peak_amm']:.4g} A/mm")
+    from . import power
+    L.append("")
+    L.extend(power.power_report_text(result).split("\n"))
     L.append("")
     L.append("Contacts:")
     for c in d["contacts"]:

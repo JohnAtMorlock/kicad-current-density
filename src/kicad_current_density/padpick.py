@@ -100,13 +100,20 @@ def pad_contact(pad: Pad, current: float, name: Optional[str] = None) -> Contact
 
 def default_current(contacts: Sequence[Contact], source: bool) -> float:
     """Suggested current for the next contact: sources repeat the mean source current, a sink takes what is
-    still unbalanced (or -1 A when nothing is)."""
+    still unbalanced (or -1 A when nothing is). Call split_unlocked_sinks() after adding several sinks so that
+    they share the load instead of each taking the whole remainder."""
     tot_s = sum(c.current for c in contacts if c.current > 0)
     tot_k = -sum(c.current for c in contacts if c.current < 0)
     if source:
         n = sum(1 for c in contacts if c.current > 0)
         return 1.0 if tot_s == 0 else max(1.0, float(round(tot_s / max(1, n))))
     return -(tot_s - tot_k) if tot_s - tot_k > 0 else -1.0
+
+
+def split_unlocked_sinks(contacts: List[Contact]) -> None:
+    """Give every unlocked sink the same share of the current the sources supply (minus locked sinks)."""
+    from .balance import balance
+    balance(contacts, "equal")
 
 
 def add_pads(contacts: List[Contact], pads: Iterable[Pad], source: bool) -> List[Contact]:
@@ -120,6 +127,8 @@ def add_pads(contacts: List[Contact], pads: Iterable[Pad], source: bool) -> List
         contacts.append(c)
         have.add(c.name)
         new.append(c)
+    if not source and len(new) > 1:
+        split_unlocked_sinks(contacts)
     return new
 
 
