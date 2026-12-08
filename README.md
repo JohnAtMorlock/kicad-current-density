@@ -116,10 +116,25 @@ Package metadata is validated against the official PCM schema (`packaging/`); `p
 4. In the viewer:
    - tick the net(s); pours are listed first
    - check the copper, temperature, plating and grid settings
-   - add contacts with *Place source* / *Place sink* (clicking a pad snaps to its shape)
+   - add contacts with *Add source (+)* / *Add sink (−)*, then click the map; a click on a pad uses that pad's
+     real copper (see below)
    - set the currents (integer step buttons), press *Match totals*, then **Solve**
 5. Choose the map, layer, palette and scale. Hover to read values, and click to pin probes.
 6. Export PNG, CSV or reports, or use *Overlay on board* (*Remove overlay* undoes it).
+
+**Keyboard.** *Enter* solves (or presses the focused button; inside a dialog it is OK), *Esc* cancels the current tool
+(placement, then pan/zoom, then the contact selection; in a dialog it cancels the dialog), *Delete* or *Backspace*
+removes the selected source or sink (they keep editing text while a text field has the focus). *F5* also solves,
+*Ctrl+1* / *Ctrl+2* start adding a source / sink, *Ctrl+P* opens the pad list. Every button has a tooltip
+and an Alt-accelerator (underlined letter: Add **s**ource, Add s**i**nk, **R**emove, S**o**lve, Add **p**ads).
+
+**Pads as sources or sinks.** Click a pad in the map while adding a source or sink, or press *Add pads from list…* and
+pick `REF.PAD` entries from a list with a filter (words must all match reference, pad, net, `SMD`/`THT` or a layer name;
+Ctrl/Shift-click selects several). Inside KiCad, *Select KiCad selection* in that dialog ticks the pads you selected in
+the PCB editor. A pad contact uses the pad's own copper polygon on every layer it is flashed on, as read from the board:
+an SMD pad sits on its layer only; a through-hole pad has its ring on each layer it has copper on and reaches the
+other layers through its plated barrel (drill and layers from the board, like any via). A pad that is already a contact is
+not added twice. The CLI `-c U1.3=+2` form uses the same pad copper.
 
 Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3.4=-5 --cell 0.1 --out results/`
 (also `nets`, `pads`, `view`, `snapshot`; contact spec `U1.3=+2`, `J1=-2`, `@x,y,F.Cu,1.5=+1`).

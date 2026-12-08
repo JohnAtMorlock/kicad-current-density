@@ -8,7 +8,8 @@ HELP = """KiCad Current Density – quick help
    is listed. Set temperature and via plating (shown as "assumed" until you change it; KiCad stores no plating thickness).
 3. Place contacts:
    • In KiCad: select pads / footprints / vias before launching (or press "Add KiCad selection").
-   • In this window: press "Place source" or "Place sink", then click on copper of the active layer.
+   • In this window: press "Add source" or "Add sink", then click on copper of the active layer; a click on a pad
+     uses that pad's real copper. "Add pads from list…" (Ctrl+P) picks REF.PAD entries from a filtered list.
    Edit the current and diameter of the selected contact. Sources are +A, sinks are −A.
    "Match totals" scales the sinks so they equal the sources.
 4. Press Solve. Results appear as heat maps; choose the map, layer, palette and linear/log scale.
@@ -18,6 +19,8 @@ HELP = """KiCad Current Density – quick help
    places the current map as an image on a User layer (remove it with "Remove overlay").
 
 Mouse: wheel = zoom, right-drag or toolbar = pan, Home = fit.
+Keys: Enter = Solve (OK in dialogs), Esc = cancel the tool or dialog, Delete / Backspace = remove the selected
+source or sink, F5 = Solve, Ctrl+1 / Ctrl+2 = add source / sink, Ctrl+P = add pads from the list.
 """
 
 DOCS = """KiCad Current Density – model, assumptions and limits

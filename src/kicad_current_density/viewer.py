@@ -19,7 +19,7 @@ matplotlib.use("WXAgg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
 
-from . import physics, report, __version__
+from . import keys, padpick, physics, report, __version__
 from .contacts import match_totals
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
@@ -65,6 +65,103 @@ class TextDialog(wx.Dialog):
         self.SetSizer(s)
 
 
+class PadDialog(wx.Dialog):
+    """Pick footprint pads (REF.PAD) from a filtered list. Enter = Add, Escape = Cancel."""
+
+    def __init__(self, parent, snap, nets, source=True, kicad_selection=None):
+        super().__init__(parent, title="Add pads as sources / sinks", size=(560, 560),
+                         style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        _style(self, BG)
+        self.snap, self.nets = snap, list(nets)
+        self.kicad_selection = kicad_selection      # callable -> list of contact names, or None
+        self.entries: List[padpick.PadEntry] = []
+        self.chosen: List[padpick.PadEntry] = []
+        s = wx.BoxSizer(wx.VERTICAL)
+        lbl = wx.StaticText(self, label="Filter by reference, pad, net or type (SMD / THT); several words must all match:")
+        _style(lbl, BG, FG)
+        s.Add(lbl, 0, wx.ALL, 8)
+        self.filter = wx.SearchCtrl(self)
+        self.filter.ShowCancelButton(True)
+        _style(self.filter, FIELD)
+        self.filter.Bind(wx.EVT_TEXT, lambda e: self._fill())
+        s.Add(self.filter, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 8)
+        self.lst = wx.ListCtrl(self, style=wx.LC_REPORT)
+        _style(self.lst, FIELD)
+        for i, (c, w) in enumerate((("Pad", 90), ("Net", 150), ("Type", 50), ("Copper layers", 220))):
+            self.lst.InsertColumn(i, c, width=w)
+        self.lst.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda e: self.EndModal(wx.ID_OK))
+        s.Add(self.lst, 1, wx.EXPAND | wx.ALL, 8)
+        self.count = wx.StaticText(self, label="")
+        _style(self.count, BG, MUTED)
+        s.Add(self.count, 0, wx.LEFT | wx.RIGHT, 8)
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        self.as_ = wx.RadioBox(self, label="Add as", choices=["Source (+)", "Sink (−)"], style=wx.RA_HORIZONTAL)
+        self.as_.SetSelection(0 if source else 1)
+        _style(self.as_, BG, FG)
+        row.Add(self.as_, 0, wx.RIGHT, 8)
+        if kicad_selection is not None:
+            b = wx.Button(self, label="Select KiCad &selection")
+            b.SetToolTip("Select the pads that are currently selected in the PCB editor")
+            b.Bind(wx.EVT_BUTTON, self.on_kicad)
+            row.Add(b, 0, wx.ALIGN_CENTER_VERTICAL)
+        s.Add(row, 0, wx.ALL, 8)
+        bs = wx.StdDialogButtonSizer()
+        ok = wx.Button(self, wx.ID_OK, "&Add")
+        ok.SetToolTip("Add the selected pads (Enter)")
+        ok.SetDefault()
+        ca = wx.Button(self, wx.ID_CANCEL, "Cancel")
+        ca.SetToolTip("Close without adding (Esc)")
+        bs.AddButton(ok); bs.AddButton(ca); bs.Realize()
+        s.Add(bs, 0, wx.EXPAND | wx.ALL, 8)
+        self.SetSizer(s)
+        self.SetAffirmativeId(wx.ID_OK); self.SetEscapeId(wx.ID_CANCEL)
+        self.Bind(wx.EVT_BUTTON, self.on_ok, id=wx.ID_OK)
+        self._fill()
+        self.filter.SetFocus()
+
+    def _fill(self):
+        self.entries = padpick.list_pads(self.snap, self.nets, self.filter.GetValue())
+        self.lst.DeleteAllItems()
+        for i, e in enumerate(self.entries):
+            self.lst.InsertItem(i, e.label)
+            self.lst.SetItem(i, 1, e.net)
+            self.lst.SetItem(i, 2, e.kind)
+            self.lst.SetItem(i, 3, "all through barrel: " + "/".join(e.layers) if e.kind == "THT" else "/".join(e.layers))
+        self.count.SetLabel(f"{len(self.entries)} pad(s) on the checked net(s)")
+
+    def on_kicad(self, evt):
+        try:
+            names = self.kicad_selection()
+        except Exception as ex:
+            wx.MessageBox(f"Could not read the KiCad selection:\n{ex}", "KiCad selection", wx.ICON_ERROR)
+            return
+        self.filter.ChangeValue("")
+        self._fill()
+        hit = padpick.entries_for_selection(self.entries, names)
+        for i, e in enumerate(self.entries):
+            self.lst.Select(i, e in hit)
+        if hit:
+            self.lst.EnsureVisible(self.entries.index(hit[0]))
+        else:
+            wx.MessageBox("No pads of the checked net(s) are selected in the PCB editor.", "KiCad selection")
+
+    def on_ok(self, evt):
+        sel = []
+        i = self.lst.GetFirstSelected()
+        while i != -1:
+            sel.append(self.entries[i])
+            i = self.lst.GetNextSelected(i)
+        if not sel:
+            wx.MessageBox("Select one or more pads in the list (Ctrl/Shift-click for several).", "Add pads")
+            return
+        self.chosen = sel
+        self.EndModal(wx.ID_OK)
+
+    @property
+    def is_source(self):
+        return self.as_.GetSelection() == 0
+
+
 class ViewerFrame(wx.Frame):
     def __init__(self, snap: BoardSnapshot, contacts=None, nets=None, settings: Optional[Settings] = None,
                  board=None, hooks=None, title_suffix=""):
@@ -90,6 +187,69 @@ class ViewerFrame(wx.Frame):
         self._refresh_contacts()
         self._update_preview()
         self.Bind(wx.EVT_CLOSE, self.on_close)
+        self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
+        ids = [wx.NewIdRef() for _ in range(4)]
+        for i, h in zip(ids, (self.on_solve, self.on_pick_pads, lambda e: self._toggle_place("source"),
+                              lambda e: self._toggle_place("sink"))):
+            self.Bind(wx.EVT_MENU, h, id=i)
+        self.SetAcceleratorTable(wx.AcceleratorTable([
+            wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F5, ids[0].GetId()),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("P"), ids[1].GetId()),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("1"), ids[2].GetId()),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("2"), ids[3].GetId())]))
+
+    # ------------------------------------------------------------------ keyboard
+    def _focus_kind(self):
+        w = wx.Window.FindFocus()
+        while w is not None and w is not self:
+            if isinstance(w, (wx.Button, wx.ToggleButton)):
+                return "button"
+            if isinstance(w, (wx.TextCtrl, wx.SpinCtrlDouble, wx.SearchCtrl, wx.ComboBox)):
+                return "text"
+            if isinstance(w, wx.ListCtrl):
+                return "list"
+            w = w.GetParent()
+        return "other"
+
+    def on_key(self, evt):
+        code = evt.GetKeyCode()
+        name = {wx.WXK_RETURN: keys.ENTER, wx.WXK_NUMPAD_ENTER: keys.ENTER, wx.WXK_ESCAPE: keys.ESCAPE,
+                wx.WXK_DELETE: keys.DELETE, wx.WXK_BACK: keys.BACKSPACE}.get(code)
+        if name is None or evt.HasModifiers():
+            evt.Skip(); return
+        act = keys.key_action(name, self._focus_kind(), bool(self.place_mode), bool(self.toolbar.mode),
+                              self._sel_contact() is not None, self.busy)
+        if act == "solve":
+            if self._focus_kind() == "text":
+                self.on_contact_edit(None)      # commit a field being edited first
+            self.on_solve(None)
+        elif act == "cancel":
+            self.cancel_tool()
+        elif act == "remove":
+            self.on_remove_contact(None)
+        else:
+            evt.Skip()
+
+    def cancel_tool(self):
+        """Escape: leave place mode, else pan/zoom, else clear the contact selection."""
+        if self.place_mode:
+            self.b_src.SetValue(False); self.b_snk.SetValue(False)
+            self.place_mode = None
+            self.SetStatusText("Placement cancelled")
+        elif self.toolbar.mode:
+            if "pan" in str(self.toolbar.mode).lower():
+                self.toolbar.pan()
+            else:
+                self.toolbar.zoom()
+        else:
+            i = self._sel_contact()
+            if i is not None:
+                self.clist.Select(i, False)
+
+    def _toggle_place(self, mode):
+        b = self.b_src if mode == "source" else self.b_snk
+        b.SetValue(not b.GetValue())
+        self.on_place_mode(mode)
 
     # ------------------------------------------------------------------ UI
     def _label(self, parent, text, bold=False, color=FG, size=None):
@@ -191,13 +351,17 @@ class ViewerFrame(wx.Frame):
         # contacts
         self._section(L, P, "3  Sources && sinks")
         bh = wx.BoxSizer(wx.HORIZONTAL)
-        self.b_src = wx.ToggleButton(P, label="Place source (+)")
-        self.b_snk = wx.ToggleButton(P, label="Place sink (−)")
+        self.b_src = wx.ToggleButton(P, label="Add &source (+)")
+        self.b_snk = wx.ToggleButton(P, label="Add s&ink (−)")
+        self.b_src.SetToolTip("Add a source: click the map, or a pad to use its real copper. Ctrl+1. Esc cancels.")
+        self.b_snk.SetToolTip("Add a sink: click the map, or a pad to use its real copper. Ctrl+2. Esc cancels.")
         for b, m in ((self.b_src, "source"), (self.b_snk, "sink")):
             _style(b, FIELD)
             b.Bind(wx.EVT_TOGGLEBUTTON, lambda e, m=m: self.on_place_mode(m))
             bh.Add(b, 1, wx.RIGHT, 3)
         L.Add(bh, 0, wx.EXPAND | wx.ALL, 3)
+        L.Add(self._btn(P, "Add &pads from list…", self.on_pick_pads,
+                        "Pick footprint pads (REF.PAD) from a filtered list. Ctrl+P"), 0, wx.EXPAND | wx.ALL, 3)
         if self.hooks is not None:
             L.Add(self._btn(P, "Add KiCad selection (pads / footprints / vias)", self.on_add_selection,
                             "Select pads, footprints or vias in the PCB editor first"), 0, wx.EXPAND | wx.ALL, 3)
@@ -227,15 +391,17 @@ class ViewerFrame(wx.Frame):
         L.Add(e, 0, wx.ALL, 3)
         bh2 = wx.BoxSizer(wx.HORIZONTAL)
         bh2.Add(self._btn(P, "Match totals", self.on_match, "Scale sinks so that they equal the sources"), 1, wx.RIGHT, 3)
-        bh2.Add(self._btn(P, "Remove", self.on_remove_contact), 1, wx.RIGHT, 3)
-        bh2.Add(self._btn(P, "Clear all", self.on_clear_contacts), 1)
+        bh2.Add(self._btn(P, "&Remove", self.on_remove_contact,
+                          "Remove the selected source or sink (Delete or Backspace)"), 1, wx.RIGHT, 3)
+        bh2.Add(self._btn(P, "Clear all", self.on_clear_contacts, "Remove every source and sink"), 1)
         L.Add(bh2, 0, wx.EXPAND | wx.ALL, 3)
         self.balance_lbl = self._label(P, "", color=MUTED)
         L.Add(self.balance_lbl, 0, wx.ALL, 3)
 
         # solve
         self._section(L, P, "4  Compute")
-        self.b_solve = wx.Button(P, label="Solve")
+        self.b_solve = wx.Button(P, label="S&olve  (Enter / F5)")
+        self.b_solve.SetToolTip("Solve the current distribution with the sources and sinks above (Enter or F5)")
         f = self.b_solve.GetFont(); f.SetWeight(wx.FONTWEIGHT_BOLD); f.SetPointSize(f.GetPointSize() + 2)
         self.b_solve.SetFont(f)
         self.b_solve.SetBackgroundColour(wx.Colour(200, 95, 30)); self.b_solve.SetForegroundColour(wx.WHITE)
@@ -554,15 +720,7 @@ class ViewerFrame(wx.Frame):
         self.hover.SetLabel(s)
 
     def _pad_at(self, x, y, layer):
-        nets = set(self._checked_nets())
-        from matplotlib.path import Path
-        for p in self.snap.pads:
-            if p.net not in nets or layer not in p.polys:
-                continue
-            for poly in p.polys[layer]:
-                if Path(np.asarray(poly[0])).contains_point((x, y)):
-                    return p
-        return None
+        return padpick.find_pad_at(self.snap, x, y, layer, self._checked_nets())
 
     def on_click(self, evt):
         if evt.inaxes is None or not self.fig.axes or evt.inaxes is not self.fig.axes[0] or evt.button != 1:
@@ -573,15 +731,13 @@ class ViewerFrame(wx.Frame):
         layer = self.layer.GetStringSelection()
         if self.place_mode:
             src = self.place_mode == "source"
-            tot_s = sum(c.current for c in self.contacts if c.current > 0)
-            tot_k = -sum(c.current for c in self.contacts if c.current < 0)
-            if src:
-                cur = 1.0 if tot_s == 0 else max(1.0, round(tot_s / max(1, sum(1 for c in self.contacts if c.current > 0))))
-            else:
-                cur = -(tot_s - tot_k) if tot_s - tot_k > 0 else -1.0
+            cur = padpick.default_current(self.contacts, src)
             pad = self._pad_at(x, y, layer)
             if pad is not None:
-                c = Contact(pad.label, cur, list(pad.polys.keys()), pad.x, pad.y, 1.0, pad.polys)
+                if any(c.name == pad.label for c in self.contacts):
+                    self.SetStatusText(f"{pad.label} is already a contact")
+                    return
+                c = padpick.pad_contact(pad, cur)
             else:
                 k = sum(1 for c in self.contacts if (c.current > 0) == src) + 1
                 c = Contact(f"{'S' if src else 'K'}{k}", cur, [layer], x, y, float(self.c_dia.GetValue() or 1.0))
@@ -676,6 +832,28 @@ class ViewerFrame(wx.Frame):
     def on_clear_contacts(self, evt):
         self.contacts = []
         self._refresh_contacts()
+        self.redraw()
+
+    def on_pick_pads(self, evt):
+        nets = self._checked_nets()
+        if not nets:
+            wx.MessageBox("Check a net first; the list shows the pads on the checked net(s).", "Add pads")
+            return
+        ks = None
+        if self.hooks is not None:
+            ks = lambda: [c.name for c in self.hooks.selection_contacts(None)]
+        dlg = PadDialog(self, self.snap, nets, self.place_mode != "sink", ks)
+        try:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            new = padpick.add_pads(self.contacts, [e.pad for e in dlg.chosen], dlg.is_source)
+        finally:
+            dlg.Destroy()
+        if not new:
+            self.SetStatusText("Those pads are already contacts")
+            return
+        self._refresh_contacts(select=len(self.contacts) - 1)
+        self.SetStatusText(f"Added {len(new)} pad(s) as {'sources' if dlg.is_source else 'sinks'}")
         self.redraw()
 
     def on_add_selection(self, evt):

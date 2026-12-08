@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+- **Buttons and keys.** Clear *Add source (+)*, *Add sink (−)*, *Remove*, *Solve* and *Add pads from list…* buttons with
+  tooltips and Alt-accelerators. Enter solves (OK in dialogs), Escape cancels the current tool or dialog, Delete or
+  Backspace removes the selected source or sink (text fields keep their keys); F5 solves, Ctrl+1 / Ctrl+2 / Ctrl+P start
+  adding a source, a sink or pads. The key rules are a pure function (`keys.key_action`) with unit tests.
+- **Pads as sources and sinks.** Click a pad in the map or pick `REF.PAD` entries from a filtered list (SMD / THT, net,
+  layers); in KiCad the list can tick the pads selected in the PCB editor. Pad contacts use the pad's real copper polygon
+  on its own layers (SMD: its layer; THT: its ring on every flashed layer, other layers through the barrel). Pads in
+  the map are picked on the displayed layer, the smallest pad wins where pads overlap; duplicates are skipped. New module
+  `padpick`; no new dependencies. VIA25 at 4 A with picked pads still gives 30.29 mV / 7.571 mΩ (0.05 mm grid).
+
 ## 1.2.0 (2026-12-05)
 - **Warnings use a mesh-robust |J| metric.** The DANGER (30 A/mm²) and CAUTION (15 A/mm²) banner is based on the
   maximum, over the solved copper, of |J| averaged over a disc of configurable radius (default 0.5 mm), not on the raw
