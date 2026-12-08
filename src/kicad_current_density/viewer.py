@@ -162,10 +162,37 @@ class PadDialog(wx.Dialog):
         return self.as_.GetSelection() == 0
 
 
+DEFAULT_FRAME_SIZE = (1600, 1000)
+
+
+def fitted_frame_size(want, client_area, decorations=(0, 0)):
+    """Initial frame size that fits inside the display's client area (screen minus panels/taskbars) including the
+    window manager decorations. ``client_area`` and ``decorations`` are (w, h) in pixels."""
+    avail_w = client_area[0] - decorations[0]
+    avail_h = client_area[1] - decorations[1]
+    return (max(320, min(want[0], avail_w)), max(240, min(want[1], avail_h)))
+
+
 class ViewerFrame(wx.Frame):
+    def _fit_to_display(self):
+        """Shrink the initial size so the window, title bar included, fits on a small screen (e.g. 1000 px tall)."""
+        try:
+            idx = wx.Display.GetFromWindow(self)
+            disp = wx.Display(idx if idx != wx.NOT_FOUND else 0)
+            ca = disp.GetClientArea()
+            gs, cs = self.GetSize(), self.GetClientSize()
+            # decorations are unknown before the window is mapped; reserve a typical title bar + borders
+            dec = (max(0, gs.width - cs.width) + 8, max(0, gs.height - cs.height) + 40)
+            w, h = fitted_frame_size(DEFAULT_FRAME_SIZE, (ca.width, ca.height), dec)
+            self.SetSize((w, h))
+            self.SetPosition((ca.x + max(0, (ca.width - w) // 2), ca.y + max(0, min(20, ca.height - h))))
+        except Exception:
+            pass
+
     def __init__(self, snap: BoardSnapshot, contacts=None, nets=None, settings: Optional[Settings] = None,
                  board=None, hooks=None, title_suffix=""):
         super().__init__(None, title=f"KiCad Current Density – {snap.name}{title_suffix}", size=(1600, 1000))
+        self._fit_to_display()
         self.snap = snap
         self.board = board
         self.hooks = hooks

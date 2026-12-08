@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-12-07)
+- **Window height.** The viewer opens at 1600 x 1000 at most and is shrunk to the display's client area (title bar
+  included), so it fits a 1000 px tall screen; it stays resizable, and the side panels and the Results box scroll.
 - **IPC-2152 temperature-rise estimate** (button *Temp. rise (IPC-2152)*, new module `ipc2152`): Brooks & Adam (UltraCAD,
   2015) curve fit, external and internal by nominal copper weight, per-segment ΔT at solved current, max current for a
   chosen ΔT. Labelled as a chart-based estimate, not a thermal simulation; results outside the fit window are flagged;
@@ -89,3 +91,13 @@
 
 ## 1.0.0 (2026-12-05)
 - First release: SWIG plugin (KiCad 9.0 – 10.x), IPC entry (built, not run in KiCad), PCM repository files, examples, tests.
+
+### Known limits (1.3.0)
+- Clicking pads directly in the PCB editor does not register as a selection for the plugin; pick the pads from the
+  plugin's pad list instead.
+- The IPC-2152 temperature-rise estimate does not apply plane or board-thickness modifiers, so it is conservative near
+  planes. It is a chart-based estimate, not a thermal simulation.
+- Reports: HTML report only; no PDF report.
+- Auto-balance is on by default.
+- In KiCad 10.0.8 the *Add Repository* dialog may fail silently; the README describes the pre-seed workaround
+  (add the repository entry to `pcm.repositories` in `kicad.json`).
