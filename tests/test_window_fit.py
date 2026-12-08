@@ -1,3 +1,7 @@
+import pytest
+
+pytest.importorskip("wx")
+
 from kicad_current_density.viewer import fitted_frame_size, DEFAULT_FRAME_SIZE
 
 
