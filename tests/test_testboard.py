@@ -75,3 +75,24 @@ def test_drc_clean(tmp_path):
     import json
     d = json.load(open(out))
     assert d["violations"] == [] and d["unconnected_items"] == []
+
+
+def test_picked_pads_reproduce_via25_at_4a(snap):
+    """Pads picked with padpick (real copper shape and layers) give the documented VIA25 result."""
+    from kicad_current_density import padpick
+    pads = {p.label: p for p in snap.pads if p.net == "VIA25"}
+    assert [e.label for e in padpick.list_pads(snap, ["VIA25"], "v25")] == ["V25A.1", "V25B.1"]
+    cs = [padpick.pad_contact(pads["V25A.1"], 4.0), padpick.pad_contact(pads["V25B.1"], -4.0)]
+    r = solve(snap, ["VIA25"], cs, Settings(cell_mm=0.05))      # the README table is at 0.05 mm
+    t = r.totals
+    assert t["delta_v"] * 1e3 == pytest.approx(30.29, abs=0.05)
+    assert t["r_eff_ohm"] * 1e3 == pytest.approx(7.571, abs=0.01)
+    ref = run(snap, "VIA25", "V25A", "V25B", 4.0, 0.05)
+    assert t["r_eff_ohm"] == pytest.approx(ref.totals["r_eff_ohm"], rel=1e-9)
+
+
+def test_tht_pad_listing_on_test_board(snap):
+    from kicad_current_density import padpick
+    es = padpick.list_pads(snap, None, "tht")
+    for e in es:
+        assert e.pad.drill > 0 and len(e.layers) >= 1
