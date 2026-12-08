@@ -13,6 +13,7 @@ def test_luminance_and_threshold():
 
 
 def test_solver_progress_stages_and_cancel():
+    pytest.importorskip("pcbnew")
     from kicad_current_density.loader import load
     from kicad_current_density.solver import solve, SolveCancelled
     from kicad_current_density.geometry import Contact
