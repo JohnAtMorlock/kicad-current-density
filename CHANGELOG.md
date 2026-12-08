@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2 (2026-12-08)
+- **Dark-theme contrast.** New `theme` helper: text-entry and list controls (TextCtrl, SpinCtrlDouble, Choice,
+  ComboBox, SearchCtrl, ListCtrl and their inner text windows) whose background is dark get explicit white text, in
+  the viewer and the dialogs. Light backgrounds are unchanged.
+- **Solve progress.** A progress gauge and Cancel button under *Solve*, with the stage text (meshing, assembling,
+  solving, post-processing) and a stage-based percent in the status label and status bar. The solver reports stage
+  percents through its existing `progress` callback (older one-argument callbacks still work) and accepts a `cancel`
+  callback checked between stages. The direct sparse solve itself cannot be interrupted mid-factorisation.
+
 ## 1.3.1 (2026-12-08)
 - **Fix: "No module named wx.svg_nanosvg".** Matplotlib's wx backend imports `wx.svg`, which fails in KiCad-bundled
   wxPython builds that lack the compiled `_nanosvg` extension, so the plugin could not open. The plugin now probes

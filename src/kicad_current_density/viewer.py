@@ -23,12 +23,13 @@ from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolb
 from . import toolbar_png
 toolbar_png.install(NavigationToolbar2WxAgg)
 
+from . import theme
 from . import balance, ipc2152, keys, padpick, physics, power, report, report_html, setup, __version__
 from .contacts import match_totals
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
 from .raster import Grid, SuperMask
-from .solver import Settings, SolveError, solve
+from .solver import Settings, SolveCancelled, SolveError, solve
 
 BG = wx.Colour(30, 32, 36)
 PANEL = wx.Colour(38, 41, 46)
@@ -67,6 +68,7 @@ class TextDialog(wx.Dialog):
         b = wx.Button(self, wx.ID_OK, "Close")
         s.Add(b, 0, wx.ALIGN_RIGHT | wx.ALL, 8)
         self.SetSizer(s)
+        theme.apply_contrast(self)
 
 
 class PadDialog(wx.Dialog):
@@ -122,6 +124,7 @@ class PadDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.on_ok, id=wx.ID_OK)
         self._fill()
         self.filter.SetFocus()
+        theme.apply_contrast(self)
 
     def _fill(self):
         self.entries = padpick.list_pads(self.snap, self.nets, self.filter.GetValue())
@@ -521,6 +524,17 @@ class ViewerFrame(wx.Frame):
         L.Add(self.b_solve, 0, wx.EXPAND | wx.ALL, 3)
         self.status_lbl = self._label(P, "Place a source and a sink, then Solve.", color=MUTED)
         L.Add(self.status_lbl, 0, wx.ALL, 3)
+        prow = wx.BoxSizer(wx.HORIZONTAL)
+        self.gauge = wx.Gauge(P, range=100, size=(-1, 14))
+        self.gauge.SetToolTip("Solve progress by stage: meshing, assembling, solving, post-processing")
+        self.b_cancel = wx.Button(P, label="&Cancel", size=(80, -1))
+        self.b_cancel.SetToolTip("Stop the running solve at the next stage boundary")
+        self.b_cancel.Bind(wx.EVT_BUTTON, self.on_cancel_solve)
+        self.b_cancel.Disable()
+        prow.Add(self.gauge, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        prow.Add(self.b_cancel, 0)
+        L.Add(prow, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 3)
+        self._cancel_solve = False
 
         left.SetSizer(L)
         self.nb.AddPage(self._tab_nets, "Net && copper")
@@ -654,6 +668,7 @@ class ViewerFrame(wx.Frame):
         self.SetSizer(root)
         self.CreateStatusBar()
         self.SetStatusText("Ready")
+        theme.apply_contrast(self)      # white text in dark entry boxes (light GTK themes draw dark text)
 
     # ------------------------------------------------------------------ nets
     def _checked_nets(self):
@@ -1148,28 +1163,57 @@ class ViewerFrame(wx.Frame):
         contacts = [Contact(**c.__dict__) for c in self.contacts]
         self.busy = True
         self.b_solve.Disable()
+        self._cancel_solve = False
+        self.b_cancel.Enable()
+        self.gauge.SetValue(0)
         self.status_lbl.SetLabel(f"Solving at {st.cell_mm} mm…"); self.status_lbl.SetForegroundColour(ACCENT)
         self.SetStatusText("Solving…")
 
         def work():
             try:
                 res = solve(self.snap, nets, contacts, st,
-                            progress=lambda m: wx.CallAfter(self.SetStatusText, m))
+                            progress=lambda m, pct=None: wx.CallAfter(self._progress, m, pct),
+                            cancel=lambda: self._cancel_solve)
                 wx.CallAfter(self._done, res, None)
+            except SolveCancelled:
+                wx.CallAfter(self._done, None, None, True)
             except SolveError as ex:
                 wx.CallAfter(self._done, None, str(ex))
             except Exception as ex:
                 wx.CallAfter(self._done, None, f"{type(ex).__name__}: {ex}\n{traceback.format_exc()}")
         threading.Thread(target=work, daemon=True).start()
 
-    def _done(self, res, err):
+    def _progress(self, msg, pct=None):
+        if not self.busy:
+            return
+        text = f"{pct}%  {msg}" if pct is not None else msg
+        self.status_lbl.SetLabel(text); self.status_lbl.SetForegroundColour(ACCENT)
+        self.SetStatusText(text)
+        if pct is not None:
+            self.gauge.SetValue(max(0, min(100, int(pct))))
+
+    def on_cancel_solve(self, evt):
+        if self.busy:
+            self._cancel_solve = True
+            self.b_cancel.Disable()
+            self.SetStatusText("Cancelling at the next stage…")
+
+    def _done(self, res, err, cancelled=False):
         self.busy = False
         self.b_solve.Enable()
+        self.b_cancel.Disable()
+        if cancelled:
+            self.gauge.SetValue(0)
+            self.status_lbl.SetLabel("Solve cancelled"); self.status_lbl.SetForegroundColour(MUTED)
+            self.SetStatusText("Solve cancelled")
+            return
         if err:
+            self.gauge.SetValue(0)
             self.status_lbl.SetLabel("Solve failed – see message"); self.status_lbl.SetForegroundColour(WARN_R)
             self.SetStatusText("Error")
             wx.MessageBox(err, "Cannot solve", wx.ICON_ERROR)
             return
+        self.gauge.SetValue(100)
         self.result = res
         self.probes = [p for p in self.probes if p["layer"] in res.layers]
         t = res.totals; i = res.info

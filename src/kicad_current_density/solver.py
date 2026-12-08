@@ -39,6 +39,10 @@ from .geometry import BoardSnapshot, Contact
 from .raster import Grid, SuperMask
 
 
+class SolveCancelled(Exception):
+    """Raised between solver stages when the caller's ``cancel`` callback returns True."""
+
+
 class SolveError(Exception):
     """User-facing error (no path between contacts, imbalance, no copper...)."""
 
@@ -206,15 +210,21 @@ def contact_coverage(c: Contact, grid: Grid, layer: str, ss: int) -> np.ndarray:
 
 
 def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact], st: Optional[Settings] = None,
-          progress=None) -> Result:
+          progress=None, cancel=None) -> Result:
     st = st or Settings()
     t0 = time.perf_counter()
     warnings: List[str] = []
     info: Dict[str, object] = {}
 
-    def prog(msg):
+    def prog(msg, pct=None):
+        """Report a stage. Callbacks that accept (msg, pct) get the stage percent; older one-argument ones get msg."""
         if progress:
-            progress(msg)
+            try:
+                progress(msg, pct)
+            except TypeError:
+                progress(msg)
+        if cancel is not None and cancel():
+            raise SolveCancelled(f"Solve cancelled ({msg})")
 
     if not nets:
         raise SolveError("select at least one net")
@@ -237,7 +247,7 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
                              f"(use 'Match totals' or enable normalisation)")
 
     sigma = physics.sigma_at(st.temperature_c, st.sigma0, st.alpha)
-    prog("rasterising copper")
+    prog("meshing: rasterising copper", 10)
     # make sure circular contacts are inside the grid
     cb = None
     for c in contacts:
@@ -281,7 +291,7 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
     def add_edges(a, b, g):
         rows.append(a); cols.append(b); vals.append(g)
 
-    prog("building conductance matrix")
+    prog("assembling conductance matrix", 35)
     for ln in layers:
         a = idx[ln]; g = gcell[ln]
         for (sa, sb) in (((slice(None), slice(0, -1)), (slice(None), slice(1, None))),
@@ -432,7 +442,7 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
     Lr = Lap[fi][:, fi].tocsr()
     br = b[fi]
     t_b = time.perf_counter()
-    prog(f"solving {len(fi):,} unknowns")
+    prog(f"solving {len(fi):,} unknowns", 60)
     method = st.solver
     if method == "auto":
         method = "direct" if len(fi) <= st.direct_limit else "amg"
@@ -465,7 +475,7 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
     t_s = time.perf_counter()
 
     # ---- post-processing per layer
-    prog("post-processing")
+    prog("post-processing", 90)
     volt = {}; kmap = {}; jmap = {}; jxm = {}; jym = {}; pmap = {}
     P_planes = 0.0
     for ln in layers:
