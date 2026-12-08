@@ -156,6 +156,23 @@ power density of the displayed layer on a User layer (iso-lines with mW/mm² lab
 colour image in the IPC version) with the via dissipation labels and the layer / total power text; *Remove power
 overlay* deletes it.
 
+**Layout.** The left side has two tabs: *Net & copper* (nets, copper and material) and *Sources & sinks* (contacts,
+balancing, undo/redo, setups and Solve), so the lock, floating-sink and setup buttons are reachable without scrolling
+at a typical window size.
+
+**Undo / redo.** Every source and sink edit (add, remove, move, current, lock, mode, balance, loading a setup) is
+recorded. *Undo* / *Redo* buttons, *Ctrl+Z* and *Ctrl+Y* / *Ctrl+Shift+Z*. *Move*: select a contact, press *Move*, click
+the new position on the map (Esc cancels). A moved pad contact keeps its copper shape, shifted.
+
+**Setups.** *Save setup…* writes a JSON file (`<board>.kcd-setup.json` next to the `.kicad_pcb` by default) with the
+contacts (currents, locks, mode, pad copper), the checked nets, the balance options (auto, mode, total, floating sink),
+the solver settings and the grid choice, and the board file name and SHA-256. *Load setup…* restores it and warns if the
+board file changed since the setup was saved (different hash) or has another name.
+
+**Probe.** *Probe tool* (section 7): click the map to read the local |J| (A/mm²), the voltage relative to the sink (mV),
+the power density (W/mm² and W/cm²), the layer and x/y. Each click pins a probe in the list, which now has a power column.
+The hover readout is also shown in the status bar. Esc exits the probe tool.
+
 Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3.4=-5 --cell 0.1 --out results/`
 (also `nets`, `pads`, `view`, `snapshot`; contact spec `U1.3=+2`, `J1=-2`, `@x,y,F.Cu,1.5=+1`).
 

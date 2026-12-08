@@ -19,7 +19,7 @@ matplotlib.use("WXAgg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
 
-from . import balance, keys, padpick, physics, power, report, __version__
+from . import balance, keys, padpick, physics, power, report, setup, __version__
 from .contacts import match_totals
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
@@ -174,6 +174,9 @@ class ViewerFrame(wx.Frame):
         self.result = None
         self.probes: List[dict] = []
         self.place_mode = None       # "source" | "sink" | None
+        self.move_mode = False
+        self.probe_mode = False
+        self.undo_stack = setup.UndoStack()
         self.preview = None          # (grid, {layer: coverage}, layers)
         self.busy = False
         self._last_hover = None
@@ -188,15 +191,18 @@ class ViewerFrame(wx.Frame):
         self._update_preview()
         self.Bind(wx.EVT_CLOSE, self.on_close)
         self.Bind(wx.EVT_CHAR_HOOK, self.on_key)
-        ids = [wx.NewIdRef() for _ in range(4)]
+        ids = [wx.NewIdRef() for _ in range(6)]
         for i, h in zip(ids, (self.on_solve, self.on_pick_pads, lambda e: self._toggle_place("source"),
-                              lambda e: self._toggle_place("sink"))):
+                              lambda e: self._toggle_place("sink"), self.on_undo, self.on_redo)):
             self.Bind(wx.EVT_MENU, h, id=i)
         self.SetAcceleratorTable(wx.AcceleratorTable([
             wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F5, ids[0].GetId()),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("P"), ids[1].GetId()),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("1"), ids[2].GetId()),
-            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("2"), ids[3].GetId())]))
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("2"), ids[3].GetId()),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("Z"), ids[4].GetId()),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("Z"), ids[5].GetId()),
+            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("Y"), ids[5].GetId())]))
 
     # ------------------------------------------------------------------ keyboard
     def _focus_kind(self):
@@ -217,7 +223,8 @@ class ViewerFrame(wx.Frame):
                 wx.WXK_DELETE: keys.DELETE, wx.WXK_BACK: keys.BACKSPACE}.get(code)
         if name is None or evt.HasModifiers():
             evt.Skip(); return
-        act = keys.key_action(name, self._focus_kind(), bool(self.place_mode), bool(self.toolbar.mode),
+        act = keys.key_action(name, self._focus_kind(), bool(self.place_mode or self.probe_mode or self.move_mode),
+                              bool(self.toolbar.mode),
                               self._sel_contact() is not None, self.busy)
         if act == "solve":
             if self._focus_kind() == "text":
@@ -231,8 +238,14 @@ class ViewerFrame(wx.Frame):
             evt.Skip()
 
     def cancel_tool(self):
-        """Escape: leave place mode, else pan/zoom, else clear the contact selection."""
-        if self.place_mode:
+        """Escape: leave probe, move or place mode, else pan/zoom, else clear the contact selection."""
+        if self.probe_mode:
+            self.b_probe.SetValue(False); self.probe_mode = False
+            self.SetStatusText("Probe tool off")
+        elif self.move_mode:
+            self.b_move.SetValue(False); self.move_mode = False
+            self.SetStatusText("Move cancelled")
+        elif self.place_mode:
             self.b_src.SetValue(False); self.b_snk.SetValue(False)
             self.place_mode = None
             self.SetStatusText("Placement cancelled")
@@ -288,12 +301,15 @@ class ViewerFrame(wx.Frame):
 
     def _build_ui(self):
         root = wx.BoxSizer(wx.HORIZONTAL)
-        left = wx.ScrolledWindow(self, style=wx.VSCROLL)
+        self.nb = wx.Notebook(self)
+        self.nb.SetMinSize((390, -1))
+        _style(self.nb, PANEL)
+        left = wx.ScrolledWindow(self.nb, style=wx.VSCROLL)       # tab 1: nets and copper
         left.SetScrollRate(0, 12)
-        left.SetMinSize((380, -1))
         _style(left, PANEL)
         L = wx.BoxSizer(wx.VERTICAL)
         P = left
+        self._tab_nets = left
 
         # nets
         self._section(L, P, "1  Net(s)")
@@ -348,6 +364,14 @@ class ViewerFrame(wx.Frame):
         self.stack_info = self._label(P, "", color=MUTED)
         L.Add(self.stack_info, 0, wx.ALL, 3)
 
+        left.SetSizer(L)
+        left = wx.ScrolledWindow(self.nb, style=wx.VSCROLL)       # tab 2: sources, sinks, solve
+        left.SetScrollRate(0, 12)
+        _style(left, PANEL)
+        L = wx.BoxSizer(wx.VERTICAL)
+        P = left
+        self._tab_contacts = left
+
         # contacts
         self._section(L, P, "3  Sources && sinks")
         bh = wx.BoxSizer(wx.HORIZONTAL)
@@ -395,6 +419,16 @@ class ViewerFrame(wx.Frame):
                           "Remove the selected source or sink (Delete or Backspace)"), 1, wx.RIGHT, 3)
         bh2.Add(self._btn(P, "Clear all", self.on_clear_contacts, "Remove every source and sink"), 1)
         L.Add(bh2, 0, wx.EXPAND | wx.ALL, 3)
+        bh3 = wx.BoxSizer(wx.HORIZONTAL)
+        self.b_undo = self._btn(P, "&Undo", self.on_undo, "Undo the last source / sink edit (Ctrl+Z)")
+        self.b_redo = self._btn(P, "Re&do", self.on_redo, "Redo the undone edit (Ctrl+Y or Ctrl+Shift+Z)")
+        self.b_move = wx.ToggleButton(P, label="&Move")
+        _style(self.b_move, FIELD)
+        self.b_move.SetToolTip("Move the selected source or sink: press, then click the new position on the map. Esc cancels.")
+        self.b_move.Bind(wx.EVT_TOGGLEBUTTON, self.on_move_mode)
+        for b in (self.b_undo, self.b_redo, self.b_move):
+            bh3.Add(b, 1, wx.RIGHT, 3)
+        L.Add(bh3, 0, wx.EXPAND | wx.ALL, 3)
         self.balance_lbl = self._label(P, "", color=MUTED)
         L.Add(self.balance_lbl, 0, wx.ALL, 3)
         ab = wx.FlexGridSizer(0, 3, 4, 6)
@@ -428,6 +462,11 @@ class ViewerFrame(wx.Frame):
         L.Add(lk, 0, wx.EXPAND | wx.ALL, 3)
         self.float_contact = None
         self._balance_notes = []
+        ur = wx.BoxSizer(wx.HORIZONTAL)
+        ur.Add(self._btn(P, "&Save setup…", self.on_save_setup,
+                         "Save contacts, currents, locks, balance options and solver settings to a JSON file next to the board"), 1, wx.RIGHT, 3)
+        ur.Add(self._btn(P, "&Load setup…", self.on_load_setup, "Load a saved setup (warns if the board file changed)"), 1)
+        L.Add(ur, 0, wx.EXPAND | wx.ALL, 3)
 
         # solve
         self._section(L, P, "4  Compute")
@@ -442,6 +481,10 @@ class ViewerFrame(wx.Frame):
         L.Add(self.status_lbl, 0, wx.ALL, 3)
 
         left.SetSizer(L)
+        self.nb.AddPage(self._tab_nets, "Net && copper")
+        self.nb.AddPage(self._tab_contacts, "Sources && sinks")
+        self.nb.SetSelection(1)
+        left = self.nb
         # second control column (right edge)
         side = wx.ScrolledWindow(self, style=wx.VSCROLL)
         side.SetScrollRate(0, 12)
@@ -491,9 +534,16 @@ class ViewerFrame(wx.Frame):
 
         # probes
         self._section(L, P, "7  Probes")
+        self.b_probe = wx.ToggleButton(P, label="&Probe tool")
+        _style(self.b_probe, FIELD)
+        self.b_probe.SetToolTip("Click-to-read probe: click the map to read local |J|, voltage, power density, layer and x/y. Esc exits.")
+        self.b_probe.Bind(wx.EVT_TOGGLEBUTTON, self.on_probe_mode)
+        L.Add(self.b_probe, 0, wx.EXPAND | wx.ALL, 3)
+        self.probe_lbl = self._label(P, "Probe: click the map with the probe tool on.", color=MUTED)
+        L.Add(self.probe_lbl, 0, wx.ALL, 3)
         self.plist = wx.ListCtrl(P, style=wx.LC_REPORT, size=(-1, 100))
         _style(self.plist, FIELD)
-        for i, (c, w) in enumerate((("#", 34), ("Layer", 70), ("x,y mm", 100), ("drop mV", 70), ("|J| A/mm²", 75))):
+        for i, (c, w) in enumerate((("#", 30), ("Layer", 58), ("x,y mm", 92), ("drop mV", 62), ("|J| A/mm²", 68), ("P W/mm²", 62))):
             self.plist.InsertColumn(i, c, width=w)
         L.Add(self.plist, 0, wx.EXPAND | wx.ALL, 3)
         L.Add(self._btn(P, "Clear probes", self.on_clear_probes), 0, wx.ALL, 3)
@@ -753,7 +803,12 @@ class ViewerFrame(wx.Frame):
                 s += "   (no copper)"
         if self.place_mode:
             s += f"   [click to place {self.place_mode}]"
+        if self.probe_mode:
+            s += "   [probe: click to pin]"
+        if self.move_mode:
+            s += "   [move: click the new position]"
         self.hover.SetLabel(s)
+        self.SetStatusText(s)
 
     def _pad_at(self, x, y, layer):
         return padpick.find_pad_at(self.snap, x, y, layer, self._checked_nets())
@@ -765,6 +820,22 @@ class ViewerFrame(wx.Frame):
             return
         x, y = evt.xdata, evt.ydata
         layer = self.layer.GetStringSelection()
+        if self.move_mode:
+            i = self._sel_contact()
+            if i is None:
+                self.SetStatusText("Select a contact in the list to move"); return
+            c = self.contacts[i]
+            self._checkpoint("move " + c.name)
+            setup.move_contact(c, x - c.x, y - c.y)
+            self.b_move.SetValue(False); self.move_mode = False
+            self.result = None
+            self._refresh_contacts(select=i)
+            self.SetStatusText(f"Moved {c.name} to ({x:.3f}, {y:.3f}) mm")
+            self.redraw()
+            return
+        if self.probe_mode:
+            self._read_probe(x, y, layer, pin=True)
+            return
         if self.place_mode:
             src = self.place_mode == "source"
             cur = padpick.default_current(self.contacts, src)
@@ -777,6 +848,7 @@ class ViewerFrame(wx.Frame):
             else:
                 k = sum(1 for c in self.contacts if (c.current > 0) == src) + 1
                 c = Contact(f"{'S' if src else 'K'}{k}", cur, [layer], x, y, float(self.c_dia.GetValue() or 1.0))
+            self._checkpoint("add " + c.name)
             self.contacts.append(c)
             self._rebalance()
             self._refresh_contacts(select=len(self.contacts) - 1)
@@ -795,6 +867,7 @@ class ViewerFrame(wx.Frame):
         if b.GetValue():
             other.SetValue(False)
             self.place_mode = mode
+            self._leave_other_tools("place")
             if self.toolbar.mode:
                 # leave pan/zoom
                 if "pan" in str(self.toolbar.mode).lower():
@@ -851,6 +924,7 @@ class ViewerFrame(wx.Frame):
         self.redraw()
 
     def on_balance_now(self, evt):
+        self._checkpoint("balance")
         self._rebalance(force=True)
 
     def on_toggle_lock(self, evt):
@@ -858,6 +932,7 @@ class ViewerFrame(wx.Frame):
         if i is None:
             self.SetStatusText("Select a contact in the list first"); return
         c = self.contacts[i]
+        self._checkpoint("lock " + c.name)
         c.locked = not getattr(c, "locked", False)
         self._refresh_contacts(select=i)
 
@@ -865,6 +940,7 @@ class ViewerFrame(wx.Frame):
         i = self._sel_contact()
         if i is None or self.contacts[i].current >= 0:
             self.SetStatusText("Select a sink in the list first"); return
+        self._checkpoint("floating sink")
         self.float_contact = self.contacts[i]
         self.bal_mode.SetSelection(balance.MODES.index("floating"))
         self._rebalance(force=True)
@@ -895,6 +971,7 @@ class ViewerFrame(wx.Frame):
             ln = self.c_layer.GetStringSelection()
             if ln:
                 c.layers = [ln]
+        self._checkpoint("edit " + c.name)
         c.mode = self.c_mode.GetStringSelection() or "equipotential"
         if evt is not None and self.cb_auto.GetValue() and not getattr(c, "locked", False):
             c.locked = True           # a typed current is a manual override
@@ -904,6 +981,7 @@ class ViewerFrame(wx.Frame):
         self.redraw()
 
     def on_match(self, evt):
+        self._checkpoint("balance")
         self._balance_notes = balance.balance(self.contacts, self._balance_mode(), self._total(), self.float_contact)
         self._refresh_contacts(select=self._sel_contact())
         self.redraw()
@@ -911,6 +989,7 @@ class ViewerFrame(wx.Frame):
     def on_remove_contact(self, evt):
         i = self._sel_contact()
         if i is not None:
+            self._checkpoint("remove " + self.contacts[i].name)
             if self.contacts[i] is self.float_contact:
                 self.float_contact = None
             del self.contacts[i]
@@ -919,6 +998,8 @@ class ViewerFrame(wx.Frame):
             self.redraw()
 
     def on_clear_contacts(self, evt):
+        if self.contacts:
+            self._checkpoint("clear all")
         self.contacts = []
         self.float_contact = None
         self._balance_notes = []
@@ -937,6 +1018,7 @@ class ViewerFrame(wx.Frame):
         try:
             if dlg.ShowModal() != wx.ID_OK:
                 return
+            self._checkpoint("add pads")
             new = padpick.add_pads(self.contacts, [e.pad for e in dlg.chosen], dlg.is_source)
         finally:
             dlg.Destroy()
@@ -959,6 +1041,7 @@ class ViewerFrame(wx.Frame):
             wx.MessageBox("Nothing usable is selected in the PCB editor (select pads, footprints or vias).",
                           "KiCad selection")
             return
+        self._checkpoint("add KiCad selection")
         for c in new:
             if c.current == 0:
                 c.current = 1.0 if not any(x.current > 0 for x in self.contacts) else -1.0
@@ -1074,6 +1157,7 @@ class ViewerFrame(wx.Frame):
             self.plist.SetItem(k, 2, f"{p['x']:.2f},{p['y']:.2f}")
             self.plist.SetItem(k, 3, f"{r.get('drop_mv', float('nan')):.4g}")
             self.plist.SetItem(k, 4, f"{r.get('j', float('nan')):.4g}")
+            self.plist.SetItem(k, 5, f"{r.get('p', float('nan')):.4g}")
 
     def on_clear_probes(self, evt):
         self.probes = []
@@ -1162,6 +1246,160 @@ class ViewerFrame(wx.Frame):
             self.SetStatusText(f"Removed {n} overlay item(s)")
         except Exception as ex:
             wx.MessageBox(f"Remove failed:\n{ex}", "Overlay", wx.ICON_ERROR)
+
+    # ------------------------------------------------------------------ undo / redo
+    def _edit_state(self, label=""):
+        fl = None
+        if self.float_contact is not None:
+            fl = next((k for k, c in enumerate(self.contacts) if c is self.float_contact), None)
+        return setup.EditState(list(self.contacts), self.cb_auto.GetValue(), self._balance_mode(),
+                               float(self.total_cur.GetValue()), fl, label)
+
+    def _checkpoint(self, label=""):
+        self.undo_stack.push(self._edit_state(label))
+        self._update_undo_buttons()
+
+    def _restore_state(self, st):
+        self.contacts = list(st.contacts)
+        self.cb_auto.SetValue(st.auto)
+        self.bal_mode.SetSelection(balance.MODES.index(st.balance_mode) if st.balance_mode in balance.MODES else 0)
+        self.total_cur.SetValue(st.total)
+        self.float_contact = self.contacts[st.floating] if st.floating is not None and st.floating < len(self.contacts) else None
+        self._balance_notes = []
+        self.result = None
+        self._refresh_contacts()
+        self._update_undo_buttons()
+        self.redraw()
+
+    def _update_undo_buttons(self):
+        if hasattr(self, "b_undo"):
+            self.b_undo.Enable(self.undo_stack.can_undo())
+            self.b_redo.Enable(self.undo_stack.can_redo())
+
+    def on_undo(self, evt):
+        st = self.undo_stack.undo_to(self._edit_state())
+        if st is None:
+            self.SetStatusText("Nothing to undo"); return
+        self._restore_state(st)
+        self.SetStatusText(f"Undo: {st.label}" if st.label else "Undo")
+
+    def on_redo(self, evt):
+        st = self.undo_stack.redo_to(self._edit_state())
+        if st is None:
+            self.SetStatusText("Nothing to redo"); return
+        self._restore_state(st)
+        self.SetStatusText(f"Redo: {st.label}" if st.label else "Redo")
+
+    # ------------------------------------------------------------------ move
+    def on_move_mode(self, evt):
+        self.move_mode = self.b_move.GetValue()
+        if self.move_mode:
+            if self._sel_contact() is None:
+                self.b_move.SetValue(False); self.move_mode = False
+                self.SetStatusText("Select a source or sink in the list first"); return
+            self._leave_other_tools("move")
+            self.SetStatusText("Click the new position of the selected contact (Esc cancels)")
+
+    def _leave_other_tools(self, keep):
+        if keep != "place":
+            self.b_src.SetValue(False); self.b_snk.SetValue(False); self.place_mode = None
+        if keep != "probe":
+            self.b_probe.SetValue(False); self.probe_mode = False
+        if keep != "move":
+            self.b_move.SetValue(False); self.move_mode = False
+
+    # ------------------------------------------------------------------ probe
+    def on_probe_mode(self, evt):
+        self.probe_mode = self.b_probe.GetValue()
+        if self.probe_mode:
+            self._leave_other_tools("probe")
+            self.SetStatusText("Probe: click the map to read values (Esc exits)")
+
+    def _read_probe(self, x, y, layer, pin=False):
+        if self.result is None or layer not in self.result.layers:
+            self.probe_lbl.SetLabel("Probe: solve first."); return
+        r = self.result.value_at(layer, x, y)
+        if not r:
+            self.probe_lbl.SetLabel(f"Probe ({x:.3f}, {y:.3f}) mm, {layer}: no copper"); return
+        txt = (f"Probe {layer}  x {x:.3f}  y {y:.3f} mm\n"
+               f"|J| {r['j']:.4g} A/mm²   V {r['drop_mv']:.4g} mV (rel. sink)\n"
+               f"P {r['p']:.4g} W/mm²  ({r['p'] * 100:.4g} W/cm²)")
+        self.probe_lbl.SetLabel(txt)
+        self.SetStatusText(txt.replace("\n", "   "))
+        if pin:
+            self.probes.append({"x": x, "y": y, "layer": layer})
+            self._refresh_probes()
+            self.redraw()
+
+    # ------------------------------------------------------------------ setups
+    def _board_path(self):
+        return self.snap.source or None
+
+    def on_save_setup(self, evt):
+        d = os.path.dirname(self._board_path()) if self._board_path() else os.getcwd()
+        default = os.path.basename(setup.default_setup_path(self._board_path()))
+        with wx.FileDialog(self, "Save setup", defaultDir=d, defaultFile=default,
+                           wildcard="Setup (*.kcd-setup.json)|*.kcd-setup.json|JSON (*.json)|*.json",
+                           style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            path = dlg.GetPath()
+        fl = next((k for k, c in enumerate(self.contacts) if c is self.float_contact), None)
+        sd = self._settings().to_dict()
+        sd["grid_choice"] = RESOLUTIONS[self.res.GetSelection()]
+        setup.save_setup(path, contacts=self.contacts, nets=self._checked_nets(), settings=sd,
+                         auto=self.cb_auto.GetValue(), balance_mode=self._balance_mode(),
+                         total=float(self.total_cur.GetValue()), floating=fl, board_path=self._board_path())
+        self.SetStatusText(f"Saved setup {path}")
+
+    def on_load_setup(self, evt):
+        d = os.path.dirname(self._board_path()) if self._board_path() else os.getcwd()
+        with wx.FileDialog(self, "Load setup", defaultDir=d, wildcard="Setup (*.json)|*.json", style=wx.FD_OPEN) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            path = dlg.GetPath()
+        try:
+            data = setup.load_setup(path)
+        except Exception as ex:
+            wx.MessageBox(f"Could not load the setup:\n{ex}", "Load setup", wx.ICON_ERROR); return
+        warn = setup.board_check(data.get("board") or {}, self._board_path())
+        if warn and wx.MessageBox(warn + "\n\nLoad it anyway?", "Board changed",
+                                  wx.YES_NO | wx.ICON_WARNING) != wx.YES:
+            return
+        self._checkpoint("load setup")
+        self.apply_setup(data)
+        self.SetStatusText(f"Loaded setup {path}" + (" (board changed)" if warn else ""))
+
+    def apply_setup(self, data):
+        self.contacts = list(data["contact_objects"])
+        b = data.get("balance") or {}
+        self.cb_auto.SetValue(bool(b.get("auto", True)))
+        mode = b.get("mode", "equal")
+        self.bal_mode.SetSelection(balance.MODES.index(mode) if mode in balance.MODES else 0)
+        self.total_cur.SetValue(float(b.get("total_current_a", 0.0) or 0.0))
+        fi = b.get("floating_index")
+        self.float_contact = self.contacts[fi] if isinstance(fi, int) and 0 <= fi < len(self.contacts) else None
+        st = data.get("settings") or {}
+        if st:
+            fields = Settings.__dataclass_fields__
+            self.st = Settings(**{k: v for k, v in st.items() if k in fields})
+            self.um.SetValue(self.st.default_copper_um)
+            self.oz.SetValue(round(physics.um_to_oz(self.st.default_copper_um), 3))
+            self.temp.SetValue(self.st.temperature_c)
+            self.plating.SetValue(self.st.plating_um)
+            self.j_disc.SetValue(self.st.j_avg_disc_mm)
+            self.use_stackup.SetValue(self.st.use_stackup_thickness)
+            ch = st.get("grid_choice")
+            if ch in RESOLUTIONS:
+                self.res.SetSelection(RESOLUTIONS.index(ch))
+        nets = data.get("nets") or []
+        if nets:
+            self._fill_nets(list(nets))
+        self.result = None
+        self._balance_notes = []
+        self._refresh_contacts()
+        self._update_preview()
+        self.redraw()
 
     # ------------------------------------------------------------------ misc
     def on_oz(self, evt):

@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- **Layout.** The left panel is split into two tabs, *Net & copper* and *Sources & sinks*, so the lock, floating-sink
+  and setup buttons are visible without scrolling.
+- **Undo / redo** for source and sink edits (add, remove, move, current, lock, mode, balance): Undo / Redo buttons,
+  Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z. New *Move* tool for the selected contact.
+- **Save / load setups** (JSON: contacts, currents, locks, balance options, solver settings, nets, board name and
+  SHA-256); loading warns if the board file changed. Default file next to the board.
+- **Probe tool**: click-to-read |J|, voltage relative to the sink, power density, layer and x/y; hover readout also in
+  the status bar; Esc exits.
 - **Automatic balancing.** *Auto-balance sinks* keeps the sinks equal to the sources (or to a *Total current* that also
   scales the unlocked sources). Modes: split equally, split by pad area, one floating sink that takes the remainder.
   Locked contacts are a manual override (typing a current locks the contact). The imbalance is shown in red in A, and
