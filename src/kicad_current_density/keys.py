@@ -23,3 +23,15 @@ def key_action(key: str, focus: str, place_mode: bool = False, tool_active: bool
             return ""
         return "remove"
     return ""
+
+
+def undo_target(key: str, ctrl: bool, shift: bool, focus: str) -> str:
+    """Where Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z go: 'field' (a focused text or number field uses its own undo),
+    'undo' / 'redo' (source and sink edits) or '' (not an undo key)."""
+    if not ctrl or key.lower() not in ("z", "y"):
+        return ""
+    if focus == "text":
+        return "field"
+    if key.lower() == "y" or shift:
+        return "redo"
+    return "undo"

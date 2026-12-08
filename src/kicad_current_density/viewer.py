@@ -19,7 +19,7 @@ matplotlib.use("WXAgg")
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolbar2WxAgg
 
-from . import balance, keys, padpick, physics, power, report, setup, __version__
+from . import balance, ipc2152, keys, padpick, physics, power, report, report_html, setup, __version__
 from .contacts import match_totals
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
@@ -200,9 +200,7 @@ class ViewerFrame(wx.Frame):
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("P"), ids[1].GetId()),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("1"), ids[2].GetId()),
             wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("2"), ids[3].GetId()),
-            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("Z"), ids[4].GetId()),
-            wx.AcceleratorEntry(wx.ACCEL_CTRL | wx.ACCEL_SHIFT, ord("Z"), ids[5].GetId()),
-            wx.AcceleratorEntry(wx.ACCEL_CTRL, ord("Y"), ids[5].GetId())]))
+            ]))
 
     # ------------------------------------------------------------------ keyboard
     def _focus_kind(self):
@@ -219,6 +217,19 @@ class ViewerFrame(wx.Frame):
 
     def on_key(self, evt):
         code = evt.GetKeyCode()
+        if evt.ControlDown() and code in (ord("Z"), ord("Y")):
+            act = keys.undo_target(chr(code), True, evt.ShiftDown(), self._focus_kind())
+            if act == "field":
+                w = wx.Window.FindFocus()
+                if hasattr(w, "CanUndo") and w.CanUndo():
+                    w.Undo()                      # the field's own undo, not the source/sink undo
+                else:
+                    evt.Skip()
+            elif act == "undo":
+                self.on_undo(None)
+            elif act == "redo":
+                self.on_redo(None)
+            return
         name = {wx.WXK_RETURN: keys.ENTER, wx.WXK_NUMPAD_ENTER: keys.ENTER, wx.WXK_ESCAPE: keys.ESCAPE,
                 wx.WXK_DELETE: keys.DELETE, wx.WXK_BACK: keys.BACKSPACE}.get(code)
         if name is None or evt.HasModifiers():
@@ -550,6 +561,12 @@ class ViewerFrame(wx.Frame):
 
         # export
         self._section(L, P, "8  Export")
+        th = wx.BoxSizer(wx.HORIZONTAL)
+        th.Add(self._label(P, "Target ΔT for max current"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.target_dt = self._spin(P, 10.0, 1, 100, 1, 1.0, width=70)
+        self.target_dt.SetToolTip("Temperature rise used for the 'maximum current' of the IPC-2152 estimate")
+        th.Add(self.target_dt); th.Add(self._label(P, " °C"), 0, wx.ALIGN_CENTER_VERTICAL)
+        L.Add(th, 0, wx.ALL, 3)
         self.cb_light = wx.CheckBox(P, label="Light print style for PNG (300 dpi)"); self.cb_light.SetValue(False)
         _style(self.cb_light)
         L.Add(self.cb_light, 0, wx.ALL, 3)
@@ -558,6 +575,10 @@ class ViewerFrame(wx.Frame):
         eg.Add(self._btn(P, "Grid CSV…", self.on_export_csv), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Data report…", self.on_export_report), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Probe report…", self.on_export_probes), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "HTML &report…", self.on_export_html,
+                         "One self-contained HTML report: result, contacts, copper, power table, IPC-2152 estimate, maps, probes"), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Temp. rise (IPC-&2152)", self.on_ipc,
+                         "Chart-based IPC-2152 estimate per trace segment (not a thermal simulation)"), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Po&wer report", self.on_power_report,
                          "Per-layer and total I²R table, check against I·ΔV, per-via / barrel dissipation"), 0, wx.EXPAND)
         if self.hooks is not None:
@@ -583,6 +604,7 @@ class ViewerFrame(wx.Frame):
         R = wx.BoxSizer(wx.VERTICAL)
         self.fig = Figure(facecolor=report.THEMES["dark"]["bg"])
         self.canvas = FigureCanvasWxAgg(right, -1, self.fig)
+        self.canvas.SetMinSize((320, 240))      # the figure's own size must not push the side panel off-screen
         self.toolbar = NavigationToolbar2WxAgg(self.canvas)
         self.toolbar.Realize()
         R.Add(self.toolbar, 0, wx.EXPAND)
@@ -1211,6 +1233,27 @@ class ViewerFrame(wx.Frame):
             path = self._ask("Export probe report", self._base() + "_probes.csv", "CSV (*.csv)|*.csv")
             if path:
                 report.write_probe_report(self.result, self.probes, path); self.SetStatusText(f"Saved {path}")
+
+    def on_ipc(self, evt):
+        if self._need_result():
+            dt = float(self.target_dt.GetValue())
+            ests = ipc2152.estimates(self.result, self.snap, self.result.nets, dt)
+            TextDialog(self, "Temperature rise (IPC-2152 chart estimate)",
+                       ipc2152.text(ests, self.result.totals["current_a"], dt)).ShowModal()
+
+    def on_export_html(self, evt):
+        if not self._need_result():
+            return
+        path = self._ask("Export HTML report", self._base() + "_report.html", "HTML (*.html)|*.html")
+        if not path:
+            return
+        try:
+            bs = balance.balance_state(self.contacts, self._total())
+            report_html.write_html(path, self.result, self.snap, self.contacts, self.probes, self.snap.name,
+                                   target_dt_c=float(self.target_dt.GetValue()), balance_note=bs.text())
+            self.SetStatusText(f"Saved {path}")
+        except Exception as ex:
+            wx.MessageBox(f"Report failed:\n{ex}\n{traceback.format_exc()}", "HTML report", wx.ICON_ERROR)
 
     def on_power_report(self, evt):
         if self._need_result():

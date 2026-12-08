@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- **IPC-2152 temperature-rise estimate** (button *Temp. rise (IPC-2152)*, new module `ipc2152`): Brooks & Adam (UltraCAD,
+  2015) curve fit, external and internal by nominal copper weight, per-segment ΔT at solved current, max current for a
+  chosen ΔT. Labelled as a chart-based estimate, not a thermal simulation; results outside the fit window are flagged;
+  board-thickness, plane and altitude modifiers are not applied. 4 A in a 5 mm 1 oz external trace: 5.75 °C, 5.28 A at 10 °C.
+- **HTML report** (*HTML report…*, new module `report_html`): single self-contained file with stackup sources, contacts,
+  settings, ΔV / R / P, per-layer power, J metrics, IPC-2152 estimates, inline maps and probes.
+- **Fixes.** The right column no longer runs off a 820 px-high window (the map has a small minimum size and the panel
+  scrolls). Ctrl+Z / Ctrl+Y inside a focused text field now use the field's own undo instead of the contact undo.
+- Smoke-tested as a drop-in in the KiCad 10.0.8 AppImage with a fresh profile: two pads, auto-balance, solve
+  (30.29 mV / 7.571 mΩ / 121.1 mW), HTML export.
 - **Layout.** The left panel is split into two tabs, *Net & copper* and *Sources & sinks*, so the lock, floating-sink
   and setup buttons are visible without scrolling.
 - **Undo / redo** for source and sink edits (add, remove, move, current, lock, mode, balance): Undo / Redo buttons,

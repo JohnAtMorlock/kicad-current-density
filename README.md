@@ -30,7 +30,10 @@ Version 1.2.0 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.
 - **Viewer:** per-layer maps auto-zoomed to the copper extents with a small margin, four palettes plus viridis,
   linear/log scale, colour bar always shown, hover readout in mm and mil, pinned probes, flow arrows, built-in help and
   documentation panel.
-- **Exports:** PNG (dark or light print style with rulers, scale bar and metadata), grid CSV, data report, probe report.
+- **Exports:** PNG (dark or light print style with rulers, scale bar and metadata), grid CSV, data report, probe report,
+  and a single self-contained **HTML report** (see below).
+- **Temperature-rise estimate (IPC-2152 curve fit):** per-trace ΔT at the narrowest section and the maximum current for a
+  chosen ΔT. A chart-based estimate, not a thermal simulation (see below).
 - **Overlay in KiCad:** isolines with mV labels, outlines of |J| ≥ 15 A/mm² and via-current labels on `User.9`
   (group `KCD_overlay`, removable with one click).
 - **Command line:** `python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3.4=-5 --cell 0.1 --out results/`
@@ -245,7 +248,7 @@ and solver):
   - peak |J| leaves out cells at or next to ideal contacts, where the contact edge is singular
 - A full report lists everything, including hotspots.
 
-## Validation (`pytest tests/`: 50 tests, all pass)
+## Validation (`pytest tests/`: 97 pass, 2 need optional packages)
 | Check | Result |
 |---|---|
 | 1 mm × 30 mm trace vs ρL/(wt) (13.060 mΩ) | +0.97 % @0.25 mm, +0.39 % @0.1, +0.19 % @0.05, +0.10 % @0.025 (first order); +8.8 % @0.4 mm (trace only 2.5 cells wide) |
@@ -378,10 +381,45 @@ Sample figures (light print style, 300 dpi):
 |---|---|
 | ![](docs/screenshots/plugin_menu_kicad10.png) | ![](docs/screenshots/overlay_ex3_kicad10.png) |
 | *Tools → External Plugins (KiCad 10.0.8)* | *Overlay on the board: isolines, |J| outlines (KiCad 10.0.8)* |
+| ![](docs/screenshots/kicad10_smoke_solve_via25.png) | ![](docs/screenshots/kicad10_smoke_ipc_report.png) |
+| *VIA25 solved inside KiCad 10.0.8 (drop-in, fresh profile)* | *IPC-2152 estimate and export buttons (KiCad 10.0.8)* |
+
+## Temperature-rise estimate (IPC-2152 curve fit)
+*Temp. rise (IPC-2152)* gives a **chart-based estimate, not a thermal simulation**. IPC-2152 itself only publishes charts;
+the tool uses the published curve fit of D. G. Brooks and J. Adam, "Trace Currents and Temperatures Revisited"
+(UltraCAD Design, April 2015), Eq. 3-2 and Table 3-1, the same coefficients as KiCad's PCB Calculator:
+
+`ΔT = K · I^a · W^b · Th^c` (ΔT in °C, I in A, W trace width and Th copper thickness in mils)
+
+| Trace | K | a | b | c |
+|---|---|---|---|---|
+| External | 215.3 | 2.0 | -1.15 | -1.0 |
+| Internal, 0.5 oz | 120 | 2.0 | -1.10 | -1.52 |
+| Internal, 1 oz | 200 | 1.9 | -1.10 | -1.52 |
+| Internal, 2 oz | 300 | 2.0 | -1.15 | -1.52 |
+| Internal, 3 oz | 262.5 | 1.9 | -1.15 | -1.52 |
+
+- External = first or last copper layer; internal = any other, using the coefficient set of the nearest nominal weight
+  (copper thickness itself still comes from the board stackup).
+- Current per segment is the solved |K| integrated across the track width (median of three cuts along the segment), so
+  it follows the solved current split. The table lists each segment's ΔT and the current at the chosen ΔT
+  (default 10 °C, adjustable); the headline is the worst (narrowest, hottest) segment.
+- **Validity.** The paper states no numeric limits. The tool flags results outside the window it labels as its own:
+  ΔT 1-100 °C, width 5-400 mil, copper 0.5-4.5 mil, board 1.0-2.4 mm, and segments shorter than twice their width.
+- **Not applied:** board-thickness, plane, adjacent-trace and altitude modifiers. A plane close to the trace lowers ΔT
+  substantially (the paper's own simulation: 94.7 °C falls to 33.7 °C with a plane 10 mil below), so the estimate is
+  conservative near planes. The fit also assumes a single straight trace in still air, ambient-referenced.
+- Check: 4 A in the 5 mm, 1 oz external trace gives ΔT = 5.75 °C and 5.28 A at 10 °C (hand formula 5.75 °C / 5.27 A).
+
+## HTML report
+*HTML report…* writes one self-contained file (inline CSS and base64 PNG maps, no external assets): board and net,
+stackup copper with value sources, contacts and currents, solver settings and grid h, ΔV, R, P, per-layer power table, J
+metrics (disc-averaged, 99th percentile, raw peak labelled mesh-dependent), the IPC-2152 estimates, maps and probes.
+An example for VIA25 is in `docs/example_report_via25.html`.
 
 ## Safety and the IPC-2152 note
-This tool estimates conduction loss and current crowding. It **does not** rate current capacity or temperature rise:
-use IPC-2152, thermal analysis and measurement for that. A low |J| is not a safety approval, and a high |J| at a sharp
+This tool estimates conduction loss and current crowding. Its IPC-2152 figure is a chart-based estimate only; it does
+**not** rate current capacity: use IPC-2152, thermal analysis and measurement for that. A low |J| is not a safety approval, and a high |J| at a sharp
 corner may be a numerical singularity. Mains or high-energy designs need qualified review.
 
 ## Credits
