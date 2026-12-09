@@ -32,8 +32,8 @@ UI design notes and an audit of the window: [docs/ui_study.md](docs/ui_study.md)
 - **Viewer:** per-layer maps auto-zoomed to the copper extents with a small margin, four palettes plus viridis,
   linear/log scale, colour bar always shown, hover readout in mm and mil, pinned probes, flow arrows, built-in help and
   documentation panel.
-- **Exports:** PNG (dark or light print style with rulers, scale bar and metadata), grid CSV, data report, probe report,
-  and a single self-contained **HTML report** (see below).
+- **Exports:** PNG (with rulers, scale bar and metadata), PDF maps, grid CSV, data report, probe report, and a single
+  self-contained **HTML report** (see below). Plot exports match the viewer (see *Exports follow the view*).
 - **Temperature-rise estimate (IPC-2152 curve fit):** per-trace ΔT at the narrowest section and the maximum current for a
   chosen ΔT. A chart-based estimate, not a thermal simulation (see below).
 - **Overlay in KiCad:** isolines with mV labels, outlines of |J| ≥ 15 A/mm² and via-current labels on `User.9`
@@ -426,6 +426,16 @@ the tool uses the published curve fit of D. G. Brooks and J. Adam, "Trace Curren
 stackup copper with value sources, contacts and currents, solver settings and grid h, ΔV, R, P, per-layer power table, J
 metrics (disc-averaged, 99th percentile, raw peak labelled mesh-dependent), the IPC-2152 estimates, maps and probes.
 An example for VIA25 is in `docs/example_report_via25.html`.
+
+### Exports follow the view
+What you see is what you get: the *Heat-map PNG*, the *HTML report*, the *PDF maps* and *Overlay on board* use the
+viewer's current settings: map type, layer, **Linear / Log** scale, **palette** (*Red-hot / blue-cold*, *White-hot*:
+white is dense, *Black-hot*: black is dense, *Monochrome red*, *Viridis*) and the *Flow arrows*, *Vias* and
+*Copper outline* toggles. The HTML report and the PDF start with the viewed map and layer and add the other maps (|J|,
+ΔV, power) in the same scale and palette. *Light print background (PNG, 300 dpi)* only changes the background, text and
+grid colours to white and dark: **the palette and the linear / log scale are never changed by it** (the HTML report and
+the PDF always use the white print background). From the command line, `solve --palette "Black-hot" --log` does the same.
+Screenshots: [viewer and PNG side by side](docs/screenshots/export_match_viewer_vs_png.png).
 
 ## Safety and the IPC-2152 note
 This tool estimates conduction loss and current crowding. Its IPC-2152 figure is a chart-based estimate only; it does

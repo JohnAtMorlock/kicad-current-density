@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- **Exports match the view.** The heat-map PNG, the HTML report, the new PDF maps and the board overlay now use exactly
+  what the viewer shows: map type, layer, linear / log scale, palette (colour, *White-hot* = white is dense,
+  *Black-hot* = black is dense, red-hot, viridis, monochrome red) and the flow-arrow, via and copper-outline toggles.
+  One `report.ViewState` feeds the viewer and all exporters (`ViewerFrame.view_state()`). *Light print background* only
+  changes background and text and keeps the palette and scale (it used to change the *Monochrome red* colours as well).
+  The HTML report puts the viewed map and layer first and states the style; plots keep a white background. Figure
+  titles now name the scale and palette. The command line gained `--palette`.
+- **UI study fixes.** Inline red error line under an invalid field; a visible lock cue under *Selected current* for a
+  locked contact; the Display check boxes in a 2 × 2 grid (the *KiCad colours* box was clipped); wider Ø field; list
+  columns named `I [A]` / `Ø [mm]`; export buttons in three labelled groups; *PDF maps…* button; *Shortcuts* button.
+  Status of every item is in `docs/ui_study.md`.
 - **Enter-to-commit.** In the numeric fields (default copper oz / µm, temperature, via plating, warning disc,
   *Selected current [A]*, Ø, target ΔT) Enter commits the typed value and moves the focus to the next field in the
   panel flow, switching the left tab when needed; leaving a field commits it too. Invalid input is not committed: the

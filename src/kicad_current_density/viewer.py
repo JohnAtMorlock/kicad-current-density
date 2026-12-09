@@ -26,7 +26,7 @@ toolbar_png.install(NavigationToolbar2WxAgg)
 
 from . import theme, entry, kicad_theme
 from . import balance, ipc2152, keys, padpick, physics, power, report, report_html, setup, __version__
-from .docs_text import DOCS, HELP
+from .docs_text import DOCS, HELP, SHORTCUTS
 from .geometry import BoardSnapshot, Contact
 from .raster import Grid, SuperMask
 from .solver import Settings, SolveCancelled, SolveError, solve
@@ -421,6 +421,55 @@ class ViewerFrame(wx.Frame):
                 ch.Bind(wx.EVT_KILL_FOCUS, self._on_field_kill_focus)
             w.Bind(wx.EVT_KILL_FOCUS, self._on_field_kill_focus)
 
+    @staticmethod
+    def _find_in_sizer(sizer, target):
+        """(parent sizer, item) of `target` (a sizer or window) somewhere below `sizer`, else None."""
+        for item in sizer.GetChildren():
+            sub = item.GetSizer()
+            if (sub is not None and sub is target) or (sub is None and item.GetWindow() is target):
+                return sizer, item
+            if sub is not None:
+                r = ViewerFrame._find_in_sizer(sub, target)
+                if r:
+                    return r
+        return None
+
+    def _build_field_errors(self):
+        """One hidden error line directly under the row of every numeric field; shown while the field is invalid."""
+        self._field_err = {}
+        for name in entry.FIELD_ORDER:
+            w = self._fields[name]["w"]
+            root = w.GetParent().GetSizer()
+            row = w.GetContainingSizer()
+            found = self._find_in_sizer(root, row) if root is not None and row is not None else None
+            if found is None and root is not None:
+                found = self._find_in_sizer(root, w)
+            if found is None:
+                continue
+            parent, item = found
+            lab = wx.StaticText(w.GetParent(), label="")
+            lab.SetForegroundColour(WARN_R)
+            lab.Hide()
+            idx = [i for i in parent.GetChildren()].index(item)
+            parent.Insert(idx + 1, lab, 0, wx.LEFT | wx.BOTTOM, 6)
+            parent.Show(lab, False)
+            self._field_err[name] = lab
+
+    def _show_field_error(self, name, msg):
+        lab = getattr(self, "_field_err", {}).get(name)
+        if lab is None:
+            return
+        shown = bool(msg)
+        lab.SetForegroundColour(WARN_R)
+        lab.SetLabel(msg.replace("  (not saved)", "") + "  – not saved" if shown else "")
+        if shown:
+            lab.Wrap(300)
+        lab.Show(shown)
+        pw = lab.GetParent()
+        pw.Layout()
+        if hasattr(pw, "FitInside"):
+            pw.FitInside()
+
     def _field_for_focus(self):
         w = wx.Window.FindFocus()
         while w is not None and w is not self:
@@ -468,6 +517,7 @@ class ViewerFrame(wx.Frame):
         targets = [w] + [ch for ch in w.GetChildren() if isinstance(ch, wx.TextCtrl)]
         for t in targets:
             t.SetBackgroundColour(bg); t.SetForegroundColour(fg); t.Refresh()
+        self._show_field_error(name, msg if bad else "")
         if msg:
             self.SetStatusText(msg)
 
@@ -624,10 +674,10 @@ class ViewerFrame(wx.Frame):
                             "Add the pads, footprints or vias currently selected in the PCB editor"), 0, wx.EXPAND | wx.ALL, 3)
         self.clist = wx.ListCtrl(P, style=wx.LC_REPORT, size=(-1, 130))
         _style(self.clist, FIELD)
-        for i_, (c, w) in enumerate((("Contact", 112), ("I [A]", 62), ("Layer", 76), ("Ø mm", 44), ("Mode", 56), ("Lock", 40))):
+        for i_, (c, w) in enumerate((("Contact", 104), ("I [A]", 56), ("Layer", 72), ("Ø [mm]", 58), ("Mode", 56), ("Lock", 40))):
             self.clist.InsertColumn(i_, c, width=w)
         self.clist.SetToolTip("Sources (+A, red) and sinks (−A, blue). Click to select; Ctrl/Shift+click selects several.\n"
-                              "Columns: Contact name · I [A] current · Layer · Ø mm (pad = real copper) · "
+                              "Columns: Contact name · I [A] current · Layer · Ø [mm] (pad = real copper) · "
                               "Mode (equipotential / uniform) · Lock (L = keeps its current when balancing, "
                               "F = takes the remainder)")
         self.clist.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_contact_sel)
@@ -651,10 +701,13 @@ class ViewerFrame(wx.Frame):
                               "Press Enter or use the arrows to apply it.\nWith Balance on, the other side follows.")
         er.Add(self.c_cur, 0, wx.RIGHT, 8)
         er.Add(self._label(P, "Ø [mm]"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=80)
+        self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=100)
         self.c_dia.SetToolTip("Diameter of a clicked (round) contact. Pads use their real copper shape.")
         er.Add(self.c_dia)
         L.Add(er, 0, wx.ALL, 3)
+        self.lock_note = self._label(P, "", color=WARN_Y)
+        L.Add(self.lock_note, 0, wx.LEFT | wx.BOTTOM, 6)
+        L.Show(self.lock_note, False)
         er2 = wx.BoxSizer(wx.HORIZONTAL)
         er2.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.c_layer = wx.ComboBox(P, choices=[], style=wx.CB_READONLY)
@@ -761,7 +814,8 @@ class ViewerFrame(wx.Frame):
         self.scale = wx.RadioBox(P, choices=["Linear", "Log"], style=wx.RA_HORIZONTAL); _style(self.scale)
         d.Add(self.scale)
         L.Add(d, 0, wx.EXPAND | wx.ALL, 3)
-        oh = wx.BoxSizer(wx.HORIZONTAL)
+        oh = wx.FlexGridSizer(2, 8, 2)      # 2 x 2: four check boxes in one row clipped "KiCad colours"
+        oh.AddGrowableCol(0, 1); oh.AddGrowableCol(1, 1)
         self.cb_arrows = wx.CheckBox(P, label="Flow arrows"); _style(self.cb_arrows)
         self.cb_vias = wx.CheckBox(P, label="Vias"); self.cb_vias.SetValue(True); _style(self.cb_vias)
         self.cb_ghost = wx.CheckBox(P, label="Copper outline"); self.cb_ghost.SetValue(True); _style(self.cb_ghost)
@@ -770,10 +824,10 @@ class ViewerFrame(wx.Frame):
         self.cb_kicad_theme.SetToolTip("Use the active KiCad PCB colour theme (board background, copper colours) for the map.\n"
                                        "Built-in KiCad themes cannot be read from a file; then the system palette is used.")
         self.cb_kicad_theme.Bind(wx.EVT_CHECKBOX, self.on_kicad_theme_toggle)
-        for cb in (self.cb_arrows, self.cb_vias, self.cb_ghost, self.cb_kicad_theme):
+        for cb in (self.cb_arrows, self.cb_ghost, self.cb_vias, self.cb_kicad_theme):
             oh.Add(cb, 0, wx.RIGHT, 8)
             cb.Bind(wx.EVT_CHECKBOX, lambda e: self.redraw())
-        L.Add(oh, 0, wx.ALL, 3)
+        L.Add(oh, 0, wx.EXPAND | wx.ALL, 3)
         for w_ in (self.q, self.layer, self.pal):
             w_.Bind(wx.EVT_CHOICE, lambda e: self.redraw())
         self.scale.Bind(wx.EVT_RADIOBOX, lambda e: self.redraw())
@@ -815,30 +869,40 @@ class ViewerFrame(wx.Frame):
         self.cb_light = wx.CheckBox(P, label="Light print background (PNG, 300 dpi)"); self.cb_light.SetValue(False)
         _style(self.cb_light)
         L.Add(self.cb_light, 0, wx.ALL, 3)
-        eg = wx.GridSizer(0, 2, 3, 3)
+        def group(title):
+            L.Add(self._label(P, title, color=MUTED), 0, wx.LEFT | wx.TOP, 6)
+            g_ = wx.GridSizer(0, 2, 3, 3)
+            L.Add(g_, 0, wx.EXPAND | wx.ALL, 3)
+            return g_
+        eg = group("Images and reports (follow the view above)")
         eg.Add(self._btn(P, "Heat-map PNG…", self.on_export_png), 0, wx.EXPAND)
-        eg.Add(self._btn(P, "Grid CSV…", self.on_export_csv), 0, wx.EXPAND)
-        eg.Add(self._btn(P, "Data report…", self.on_export_report), 0, wx.EXPAND)
-        eg.Add(self._btn(P, "Probe report…", self.on_export_probes), 0, wx.EXPAND)
         eg.Add(self._btn(P, "HTML &report…", self.on_export_html,
                          "One self-contained HTML report: result, contacts, copper, power table, IPC-2152 estimate, maps, probes"), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "PDF maps…", self.on_export_pdf,
+                         "Multi-page PDF with the maps of every layer, in the scale and palette you see"), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Data report…", self.on_export_report), 0, wx.EXPAND)
+        eg = group("Data and analysis")
+        eg.Add(self._btn(P, "Grid CSV…", self.on_export_csv), 0, wx.EXPAND)
+        eg.Add(self._btn(P, "Probe report…", self.on_export_probes), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Temp. rise (IPC-&2152)", self.on_ipc,
                          "Chart-based IPC-2152 estimate per trace segment (not a thermal simulation)"), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Po&wer report", self.on_power_report,
                          "Per-layer and total I²R table, check against I·ΔV, per-via / barrel dissipation"), 0, wx.EXPAND)
         if self.hooks is not None:
+            eg = group("On the PCB (User layer)")
             eg.Add(self._btn(P, "Overlay on board", self.on_overlay, "Place the current map as an image on a User layer"), 0, wx.EXPAND)
             eg.Add(self._btn(P, "Remove overlay", self.on_remove_overlay), 0, wx.EXPAND)
             eg.Add(self._btn(P, "Power overlay on board", self.on_power_overlay,
                              "Power density map (W/mm²) of the displayed layer, via dissipation and power table on a User layer"), 0, wx.EXPAND)
             eg.Add(self._btn(P, "Remove power overlay", self.on_remove_power_overlay), 0, wx.EXPAND)
-        L.Add(eg, 0, wx.EXPAND | wx.ALL, 3)
 
         # help
         self._section(L, P, "9  Help")
         hh = wx.BoxSizer(wx.HORIZONTAL)
         hh.Add(self._btn(P, "Help", lambda e: TextDialog(self, "Help", HELP).ShowModal()), 1, wx.RIGHT, 3)
-        hh.Add(self._btn(P, "Documentation", lambda e: TextDialog(self, "Documentation", DOCS).ShowModal()), 1)
+        hh.Add(self._btn(P, "Documentation", lambda e: TextDialog(self, "Documentation", DOCS).ShowModal()), 1, wx.RIGHT, 3)
+        hh.Add(self._btn(P, "Shortcuts", lambda e: TextDialog(self, "Keyboard shortcuts", SHORTCUTS).ShowModal(),
+                         "Every keyboard shortcut of this window"), 1)
         L.Add(hh, 0, wx.EXPAND | wx.ALL, 3)
         L.Add(self._label(P, f"KiCad Current Density v{__version__}", color=MUTED), 0, wx.ALL, 6)
         side.SetSizer(L)
@@ -871,6 +935,7 @@ class ViewerFrame(wx.Frame):
         self.SetStatusText("Ready")
         self._apply_tooltips()
         self._register_fields()
+        self._build_field_errors()
         theme.apply_contrast(self)      # white text in dark entry boxes (light GTK themes draw dark text)
 
     # ------------------------------------------------------------------ tooltips
@@ -1255,6 +1320,8 @@ class ViewerFrame(wx.Frame):
         if select is not None and 0 <= select < len(self.contacts):
             self.clist.Select(select)
         self._update_balance_label()
+        if hasattr(self, "lock_note"):
+            self._update_lock_note()
 
     def _follow(self):
         return balance.FOLLOW[max(0, self.bal_follow.GetSelection())]
@@ -1325,6 +1392,18 @@ class ViewerFrame(wx.Frame):
             i = self.clist.GetNextSelected(i)
         return out
 
+    def _update_lock_note(self):
+        """A visible cue next to the current field: this contact is locked, so Balance leaves its current alone."""
+        i = self._sel_contact()
+        locked = i is not None and getattr(self.contacts[i], "locked", False)
+        if locked:
+            self.lock_note.SetLabel("🔒 Locked: Balance keeps this current. Alt+L releases it.")
+            self.lock_note.SetForegroundColour(WARN_Y)
+        sz = self.lock_note.GetContainingSizer()
+        if sz is not None:
+            sz.Show(self.lock_note, bool(locked))
+            self.lock_note.GetParent().Layout()
+
     def on_contact_sel(self, evt):
         i = self._sel_contact()
         if i is None:
@@ -1332,6 +1411,7 @@ class ViewerFrame(wx.Frame):
         c = self.contacts[i]
         self.c_cur.SetValue(c.current)
         self.c_dia.SetValue(c.diameter)
+        self._update_lock_note()
         if c.layers and c.layers[0] in self.snap.layer_names():
             self.c_layer.SetSelection(self.snap.layer_names().index(c.layers[0]))
         self.c_mode.SetSelection(0 if c.mode == "equipotential" else 1)
@@ -1649,6 +1729,19 @@ class ViewerFrame(wx.Frame):
             self.SetStatusText(f"Saved {path}")
         except Exception as ex:
             wx.MessageBox(f"Report failed:\n{ex}\n{traceback.format_exc()}", "HTML report", wx.ICON_ERROR)
+
+    def on_export_pdf(self, evt):
+        if not self._need_result():
+            return
+        path = self._ask("Export PDF maps", self._base() + "_maps.pdf", "PDF (*.pdf)|*.pdf")
+        if not path:
+            return
+        try:
+            vs = self.view_state()
+            report_html.write_pdf_maps(path, self.result, self.contacts, self.probes, self.snap.name, view=vs)
+            self.SetStatusText(f"Saved {path}")
+        except Exception as ex:
+            wx.MessageBox(f"PDF failed:\n{ex}", "PDF maps", wx.ICON_ERROR)
 
     def on_power_report(self, evt):
         if self._need_result():

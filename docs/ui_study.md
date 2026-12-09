@@ -95,7 +95,7 @@ Keyboard-only completion should be possible.
   red and the status bar explains why. Enter on the Solve button and F5 still solve.
 - **Theming.** See section 4.
 
-### 2.2 Known rough edges carried over
+### 2.2 Known rough edges carried over (state after the second pass: section 3)
 - Light-theme list header and progress gauge (improved by the system palette, still native-drawn).
 - Ø spin arrows clipped in narrow windows.
 - Long tooltips overflowing.
@@ -121,20 +121,29 @@ Keyboard-only completion should be possible.
 
 ## 3. Prioritised fix list
 
-| Priority | Fix | Effort |
-|---|---|---|
-| P1 | Inline error text under an invalid field (in addition to the status bar and red background) | S (0.5 day) |
-| P1 | Stop silently locking a contact when a current is typed on the following side; ask or show a lock icon next to the field | S–M (0.5–1 day) |
-| P1 | Make the list header and progress gauge follow the palette on GTK (native drawing overrides wx colours) | M (1 day) |
-| P2 | Editable I [A] column in the contact list, with the same validation | M (1–1.5 days) |
-| P2 | Put units inside labels consistently (`Ø [mm]`, `Temperature [°C]`) and align label/field columns on a grid | S (0.5 day) |
-| P2 | Shorten tooltips to one or two lines; move detail to Help | S (0.5 day) |
-| P2 | Fix clipped Ø spin arrows in narrow windows (minimum width) | S (0.25 day) |
-| P2 | Pad picking by clicking in the PCB editor | M–L (1–2 days) |
-| P3 | Real progress / interruptible solve (iterative solver or chunked work) | L (2–3 days) |
-| P3 | PDF report | S–M (0.5–1 day) |
-| P3 | Group export buttons (image / data / report) and add a shortcut list | S (0.5 day) |
-| P3 | Follow KiCad themes for built-in themes (they are compiled in, see section 4) | M (1 day) |
+Status after the second pass (done / partial / not done).
+
+| Priority | Fix | Effort | Status | Note |
+|---|---|---|---|---|
+| P1 | Inline error text under an invalid field (in addition to the status bar and red background) | S | **Done** | A red line under the field's row ("… enter a number – not saved"), hidden again when the value is valid; all eight numeric fields (`_field_err`, GUI test). |
+| P1 | Stop silently locking a contact when a current is typed on the following side | S–M | **Done** (as a cue) | The lock stays (it protects a hand-typed value) but is now visible: a yellow line "🔒 Locked: Balance keeps this current. Alt+L releases it." under *Selected current* while a locked contact is selected, plus the *L* in the list and the status message. |
+| P1 | Make the list header and progress gauge follow the palette on GTK | M | **Not done** | Both are drawn by the GTK theme and ignore wx colours; the system palette already makes them readable. Would need owner-drawn widgets. |
+| P2 | Editable I [A] column in the contact list | M | **Not done** | Needs an in-place editor in a wx.ListCtrl; *Selected current [A]* covers the need. |
+| P2 | Units inside labels consistently and label/field alignment on a grid | S | **Partial** | List columns now read `I [A]` and `Ø [mm]` like the fields. The grid alignment of label and field columns is not done. |
+| P2 | Shorten tooltips | S | **Not done** | Content, not code; the longest ones were not cut in this pass. |
+| P2 | Fix clipped Ø spin arrows in narrow windows | S | **Done** | Ø spin is 100 px wide (was 80) and the *Display* check boxes are now a 2 × 2 grid, which also fixes the clipped *KiCad colours* box. |
+| P2 | Pad picking by clicking in the PCB editor | M–L | **Not done** | Needs the PCB editor's selection events (IPC API); a large change. *Select KiCad selection* and the pad list cover it. |
+| P3 | Real progress / interruptible solve | L | **Not done** | `spsolve` is one blocking call; an iterative solver or chunked work is a rewrite. |
+| P3 | PDF report | S–M | **Done** | *PDF maps…* writes the maps of every layer to one PDF in the viewer's scale and palette (`write_pdf_maps`). |
+| P3 | Group export buttons and add a shortcut list | S | **Done** | Export is three labelled groups (*Images and reports*, *Data and analysis*, *On the PCB*); a *Shortcuts* button lists the keys. |
+| P3 | Follow KiCad themes for built-in themes | M | **Not done** | They are compiled into KiCad and not available as files (section 4). |
+
+### 3.1 Exports match the view
+All plot exports use one `report.ViewState` built from the viewer controls (`ViewerFrame.view_state()`): map type,
+layer, linear / log scale, palette (colour, *White-hot* = white is dense, *Black-hot* = black is dense, …) and the
+overlay toggles (flow arrows, vias, copper outline). The map itself, *Heat-map PNG*, *HTML report*, *PDF maps* and
+the board overlay read the same values. *Light print background* is the only exception and changes only the
+background, text and grid colours, never the palette or the scale.
 
 ## 4. Theming
 

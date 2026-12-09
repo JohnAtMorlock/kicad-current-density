@@ -37,3 +37,9 @@ def test_enter_in_entry_field_commits_not_solves():
     assert keys.key_action(keys.ENTER, "entry") == "commit"
     assert keys.key_action(keys.ENTER, "other") == "solve"
     assert keys.key_action(keys.ENTER, "button") == ""
+
+
+def test_shortcut_text_lists_the_real_keys():
+    from kicad_current_density.docs_text import SHORTCUTS
+    for k in ("F5", "Enter", "Esc", "Ctrl+1", "Ctrl+2", "Ctrl+P", "Ctrl+Z", "Ctrl+Y", "Alt+L", "Tab"):
+        assert k in SHORTCUTS

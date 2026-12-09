@@ -109,8 +109,58 @@ def test_bad_value_is_kept_and_flagged(frame):
     _enter(f, wx)
     assert "temp" in f._field_flag
     assert "enter a number" in f.GetStatusBar().GetStatusText()
+    err = f._field_err["temp"]
+    assert err.IsShown() and "enter a number" in err.GetLabel() and "not saved" in err.GetLabel()   # inline, under the field
     assert f.temp.GetTextValue() == ""                  # typed (empty) text kept, nothing committed
     assert f._field_for_focus() == "temp"                # focus stays
     f.temp.SetValue(before)
     _enter(f, wx)
     assert "temp" not in f._field_flag
+    assert not f._field_err["temp"].IsShown()
+
+
+def test_every_field_has_an_inline_error_line_under_its_row(frame):
+    f, _, _ = frame
+    import kicad_current_density.entry as entry
+    assert set(f._field_err) == set(entry.FIELD_ORDER)
+    for lab in f._field_err.values():
+        assert not lab.IsShown()
+
+
+def test_lock_cue_and_export_buttons(frame):
+    import wx
+    f, pads, padpick = frame
+    f.nb.SetSelection(1)
+    f.on_clear_contacts(None)
+    padpick.add_pads(f.contacts, [pads["S5A.1"]], True); padpick.add_pads(f.contacts, [pads["S5B.1"]], False)
+    f._refresh_contacts(select=1)
+    i = f._sel_contact()
+    assert i is not None
+    f.contacts[i].locked = True
+    f._refresh_contacts(select=i)
+    assert f.lock_note.IsShown() and "Locked" in f.lock_note.GetLabel()
+    f.contacts[i].locked = False
+    f._refresh_contacts(select=i)
+    assert not f.lock_note.IsShown()
+    vs = f.view_state()
+    f.scale.SetSelection(1); f.pal.SetSelection(1); f.cb_light.SetValue(True)
+    vs = f.view_state()
+    assert vs.log and vs.palette == "White-hot" and vs.print_light and vs.theme == "light"
+    assert vs.layer == f.layer.GetStringSelection() and vs.q == f._q()
+    f.scale.SetSelection(0); f.pal.SetSelection(0); f.cb_light.SetValue(False)
+    btns = []
+    def walk(w):
+        for c in w.GetChildren():
+            if isinstance(c, wx.Button):
+                btns.append(c.GetLabel().replace("&", ""))
+            walk(c)
+    walk(f)
+    assert "PDF maps…" in btns and "Shortcuts" in btns
+
+
+def test_dia_spin_is_wide_enough_for_its_arrows(frame):
+    f, _, _ = frame
+    assert f.c_dia.GetSize().GetWidth() >= 100
+    right = f.c_dia.GetScreenPosition().x + f.c_dia.GetSize().GetWidth()
+    page_right = f.c_dia.GetParent().GetScreenPosition().x + f.c_dia.GetParent().GetSize().GetWidth()
+    assert right <= page_right

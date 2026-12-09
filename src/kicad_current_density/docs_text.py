@@ -69,3 +69,25 @@ ASSUMPTIONS & LIMITS
 Lineage: constants, palettes and warning thresholds follow the TraceHeat single-layer tool; this plugin
 extends them to real multilayer KiCad copper with vias.
 """
+
+
+SHORTCUTS = """Keyboard shortcuts
+
+Solve and edit
+  F5                      Solve
+  Enter                   In a number field: save the value and go to the next field (Shift+Enter: previous)
+                          Elsewhere: Solve
+  Tab / Shift+Tab         Next / previous control
+  Esc                     Cancel the active tool (place, move, probe) or deselect
+  Delete / Backspace      Remove the selected source or sink (not while typing in a field)
+  Ctrl+1 / Ctrl+2         Add a source / a sink by clicking the map
+  Ctrl+P                  Add pads from the list
+  Ctrl+Z                  Undo (inside a text field: undo the typing)
+  Ctrl+Y, Ctrl+Shift+Z    Redo
+  Alt+L                   Lock / unlock the selected contact
+
+In the map
+  Toolbar icons           Zoom, pan, back / forward, save the view
+
+Buttons with an underlined letter can be pressed with Alt + that letter.
+"""
