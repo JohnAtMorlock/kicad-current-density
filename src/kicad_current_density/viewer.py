@@ -812,7 +812,7 @@ class ViewerFrame(wx.Frame):
         self.target_dt.SetToolTip("Temperature rise used for the 'maximum current' of the IPC-2152 estimate")
         th.Add(self.target_dt); th.Add(self._label(P, " °C"), 0, wx.ALIGN_CENTER_VERTICAL)
         L.Add(th, 0, wx.ALL, 3)
-        self.cb_light = wx.CheckBox(P, label="Light print style for PNG (300 dpi)"); self.cb_light.SetValue(False)
+        self.cb_light = wx.CheckBox(P, label="Light print background (PNG, 300 dpi)"); self.cb_light.SetValue(False)
         _style(self.cb_light)
         L.Add(self.cb_light, 0, wx.ALL, 3)
         eg = wx.GridSizer(0, 2, 3, 3)
@@ -893,7 +893,7 @@ class ViewerFrame(wx.Frame):
         "cb_ghost": "Outline all copper of the layer, also where the net is not solved",
         "results": "Totals, |J| metrics, contacts and via currents of the last solve (read-only)",
         "plist": "Pinned probes. Columns: # · Layer · x,y [mm] · voltage drop [mV] · |J| [A/mm²] · power density [W/mm²]",
-        "cb_light": "Export PNGs in a light print style at 300 dpi instead of the dark screen style",
+        "cb_light": "Export PNGs with a white background and dark text at 300 dpi. Only the background and text change:\nthe scale, palette, map and layer always match what you see.",
     }
     BUTTON_TIPS = {
         "Clear probes": "Remove all pinned probes",
@@ -1029,6 +1029,14 @@ class ViewerFrame(wx.Frame):
     def _q(self):
         return QUANTITY_KEYS[self.q.GetSelection()]
 
+    def view_state(self):
+        """The one view object that feeds both the map and every exporter."""
+        layer = self.layer.GetStringSelection()
+        return report.ViewState(q=self._q(), layer=layer or None, log=self.scale.GetSelection() == 1,
+                                palette=self.pal.GetStringSelection() or report.PALETTES[0],
+                                arrows=self.cb_arrows.GetValue(), vias=self.cb_vias.GetValue(),
+                                ghost=self.cb_ghost.GetValue(), print_light=self.cb_light.GetValue())
+
     def _update_plot_theme(self):
         """Map colours: the active KiCad theme's board colours if readable and enabled, else the system palette
         (light system -> light map), else the dark default."""
@@ -1068,10 +1076,11 @@ class ViewerFrame(wx.Frame):
         layer = self.layer.GetStringSelection()
         if self.result is not None and layer in self.result.layers:
             q = self._q()
-            report.draw_map(ax, self.result, layer, q, self.scale.GetSelection() == 1, self.pal.GetStringSelection(),
+            vs = self.view_state()
+            report.draw_map(ax, self.result, layer, q, vs.log, vs.palette,
                             "dark", self.contacts, [p for p in self.probes if p["layer"] == layer],
-                            ghost=self.cb_ghost.GetValue(), arrows=self.cb_arrows.GetValue(),
-                            vias=self.cb_vias.GetValue(), cax=cax, fig=self.fig, fontsize=9)
+                            ghost=vs.ghost, arrows=vs.arrows,
+                            vias=vs.vias, cax=cax, fig=self.fig, fontsize=9)
             ax.set_title(f"{QUANTITY_LABELS[QUANTITY_KEYS.index(q)]} – {layer}", color=T["fg"], fontsize=11)
         elif self.preview is not None:
             grid, cov, layers = self.preview
@@ -1594,11 +1603,10 @@ class ViewerFrame(wx.Frame):
         layer = self.layer.GetStringSelection(); q = self._q()
         path = self._ask("Export heat map", f"{self._base()}_{q}_{layer.replace('.', '_')}.png", "PNG (*.png)|*.png")
         if path:
-            light = self.cb_light.GetValue()
-            report.render_figure(self.result, layer, q, path, theme="light" if light else "dark",
-                                 palette=self.pal.GetStringSelection(), log=self.scale.GetSelection() == 1,
+            vs = self.view_state()          # same scale, palette, layer, map and overlays as on screen
+            report.render_figure(self.result, layer, q, path, view=vs,
                                  contacts=self.contacts, probes=[p for p in self.probes if p["layer"] == layer],
-                                 board_name=self.snap.name, arrows=self.cb_arrows.GetValue(), dpi=300 if light else 200)
+                                 board_name=self.snap.name, dpi=300 if vs.print_light else 200)
             self.SetStatusText(f"Saved {path}")
 
     def on_export_csv(self, evt):
@@ -1636,7 +1644,8 @@ class ViewerFrame(wx.Frame):
         try:
             bs = balance.balance_state(self.contacts)
             report_html.write_html(path, self.result, self.snap, self.contacts, self.probes, self.snap.name,
-                                   target_dt_c=float(self.target_dt.GetValue()), balance_note=bs.text())
+                                   target_dt_c=float(self.target_dt.GetValue()), balance_note=bs.text(),
+                                   view=self.view_state())
             self.SetStatusText(f"Saved {path}")
         except Exception as ex:
             wx.MessageBox(f"Report failed:\n{ex}\n{traceback.format_exc()}", "HTML report", wx.ICON_ERROR)

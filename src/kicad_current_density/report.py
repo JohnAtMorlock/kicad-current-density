@@ -8,6 +8,7 @@ import math
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
+from dataclasses import dataclass
 
 from . import physics, __version__
 
@@ -20,6 +21,35 @@ QUANTITIES = {
     "copper": ("Copper coverage", ""),
 }
 PALETTES = ["Red-hot / blue-cold", "White-hot", "Black-hot", "Monochrome red", "Viridis (print-safe)"]
+
+@dataclass(frozen=True)
+class ViewState:
+    """What the user sees in the viewer, shared by the viewer and every exporter (what you see is what you get).
+
+    ``q`` map type, ``layer`` displayed layer, ``log`` linear (False) or logarithmic scale, ``palette`` one of
+    :data:`PALETTES`, ``arrows`` / ``vias`` / ``ghost`` the overlay toggles. ``print_light`` is the *Light print
+    style* option: it changes only the background, text and grid colours (``theme``); it never changes the palette,
+    the scale, the map type or the layer."""
+    q: str = "j"
+    layer: Optional[str] = None
+    log: bool = False
+    palette: str = PALETTES[0]
+    arrows: bool = False
+    vias: bool = True
+    ghost: bool = True
+    print_light: bool = False
+
+    @property
+    def theme(self) -> str:
+        return "light" if self.print_light else "dark"
+
+    @property
+    def scale_name(self) -> str:
+        return "log scale" if self.log else "linear scale"
+
+    def describe(self) -> str:
+        return f"{QUANTITIES[self.q][0]}, {self.scale_name}, palette {self.palette}"
+
 
 THEMES = {
     "dark": {"bg": "#1b1d21", "ax": "#23262b", "fg": "#e6e6e6", "grid": "#3a3f47", "ghost": "#4a4f57",
@@ -39,9 +69,7 @@ def colormap(name: str, theme: str = "dark"):
         return LinearSegmentedColormap.from_list("kcd_wh", ["#000000", "#5a5a5a", "#ffffff"])
     if name == "Black-hot":
         return LinearSegmentedColormap.from_list("kcd_bh", ["#ffffff", "#8a8a8a", "#000000"])
-    if name == "Monochrome red":
-        if theme == "light":
-            return LinearSegmentedColormap.from_list("kcd_mr", ["#fff0f0", "#f08080", "#c00000", "#500000"])
+    if name == "Monochrome red":      # the same colours in the viewer and in every export (theme only sets the background)
         return LinearSegmentedColormap.from_list("kcd_mr", ["#200000", "#8b0000", "#ff2020", "#ffc0c0"])
     return matplotlib.colormaps["viridis"]
 
@@ -240,11 +268,18 @@ def metadata_lines(result, contacts=(), board_name="", layer=None, q=None) -> Li
     return lines
 
 
-def render_figure(result, layer, q="j", path=None, theme="light", palette=PALETTES[0], log=False, contacts=(),
+def render_figure(result, layer, q="j", path=None, theme=None, palette=PALETTES[0], log=False, contacts=(),
                   probes=(), board_name="", title=None, width_mm=170.0, dpi=300, arrows=False, fontsize=8,
-                  height_mm=None, vlim=None, metadata=True, ghost=True, crop=None):
-    """Publication figure: map + colour bar + mm/mil rulers + scale bar + metadata block."""
+                  height_mm=None, vlim=None, metadata=True, ghost=True, crop=None, view=None, vias=True):
+    """Publication figure: map + colour bar + mm/mil rulers + scale bar + metadata block.
+
+    ``view`` (a :class:`ViewState`) supplies the scale, palette and overlay toggles of the viewer; ``q`` and ``layer``
+    stay explicit so one view can be exported for several maps. ``theme`` defaults to the view's print style."""
     import matplotlib
+    if view is not None:
+        log, palette, arrows, vias, ghost = view.log, view.palette, view.arrows, view.vias, view.ghost
+        theme = theme or view.theme
+    theme = theme or "light"
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     T = THEMES[theme]
@@ -265,13 +300,13 @@ def render_figure(result, layer, q="j", path=None, theme="light", palette=PALETT
     ax = fig.add_axes([0.08, bottom, 0.74, top - bottom])
     cax = fig.add_axes([0.90, bottom + 0.05 * (top - bottom), 0.022, 0.85 * (top - bottom)])
     draw_map(ax, result, layer, q, log, palette, theme, contacts, probes, cax=cax, fig=fig, fontsize=fontsize,
-             arrows=arrows, vlim=vlim, ghost=ghost)
+             arrows=arrows, vlim=vlim, ghost=ghost, vias=vias)
     if crop:
         ax.set_xlim(crop[0], crop[1]); ax.set_ylim(crop[3], crop[2])
     scale_bar(ax, result, theme, fontsize)
     name, unit = QUANTITIES[q]
     if title is None:
-        title = f"{name} – {layer}" + (" (log scale)" if log else "")
+        title = f"{name} – {layer} ({'log' if log else 'linear'} scale, {palette})"
     if title:
         fig.text(0.08, 1 - 0.12 / h_in, title, color=T["fg"], fontsize=fontsize * 1.25, fontweight="bold", va="top")
     if metadata:

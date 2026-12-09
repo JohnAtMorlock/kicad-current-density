@@ -29,11 +29,13 @@ def _e(x) -> str:
     return html.escape(str(x))
 
 
-def _png_b64(result, layer, q, contacts, probes, board_name, theme="light", palette=None, width_mm=170, dpi=150) -> str:
+def _png_b64(result, layer, q, contacts, probes, board_name, theme="light", palette=None, width_mm=170, dpi=150,
+             view=None) -> str:
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".png"); os.close(fd)
     try:
-        report.render_figure(result, layer, q, tmp, theme=theme, palette=palette or report.PALETTES[4],
+        # the HTML page is white: plots keep the print (light) background; scale, palette and toggles follow the view
+        report.render_figure(result, layer, q, tmp, theme=theme, palette=palette or report.PALETTES[4], view=view,
                              contacts=contacts, probes=[p for p in probes if p["layer"] == layer],
                              board_name=board_name, width_mm=width_mm, dpi=dpi)
         with open(tmp, "rb") as f:
@@ -51,7 +53,9 @@ def _table(headers, rows, left_cols=()):
 
 def build_html(result, snap, contacts: Sequence = (), probes: Sequence = (), board_name: str = "",
                target_dt_c: float = 10.0, layers: Optional[Sequence[str]] = None, balance_note: str = "",
-               maps=("j", "drop", "pmm")) -> str:
+               maps=("j", "drop", "pmm"), view=None) -> str:
+    """``view`` (a ``report.ViewState``): the plots use the viewer's scale (linear / log), palette, map type, layer
+    and overlay toggles. The viewed map and layer come first; without a view the defaults are used."""
     t = result.totals
     st = result.settings
     rd = report.report_dict(result, contacts, board_name)
@@ -155,12 +159,18 @@ def build_html(result, snap, contacts: Sequence = (), probes: Sequence = (), boa
                  "chart; use |J| and ΔV).</p>")
 
     P.append("<h2>Maps</h2>")
+    if view is not None:
+        P.append(f"<div class='note'>Plots follow the viewer: {_e(view.describe())}"
+                 f"{', flow arrows' if view.arrows else ''}{', vias' if view.vias else ''}.</div>")
+        maps = (view.q,) + tuple(m for m in maps if m != view.q)
     lays = list(layers) if layers else [ln for ln in result.layers
                                         if np.isfinite(result.j_amm2[ln]).any() and np.nanmax(result.p_wmm2[ln]) > 1e-9 *
                                         max(np.nanmax(result.p_wmm2[l2]) for l2 in result.layers)]
+    if view is not None and view.layer in lays:
+        lays = [view.layer] + [ln for ln in lays if ln != view.layer]
     for ln in lays:
         for q in maps:
-            b = _png_b64(result, ln, q, contacts, probes, name)
+            b = _png_b64(result, ln, q, contacts, probes, name, view=view)
             P.append(f"<img alt='{_e(report.QUANTITIES[q][0])} {_e(ln)}' src='data:image/png;base64,{b}'>")
 
     P.append("<h2>Probes</h2>")
@@ -187,14 +197,19 @@ def write_html(path: str, result, snap, contacts=(), probes=(), board_name="", *
     return path
 
 
-def write_pdf_maps(path: str, result, contacts=(), probes=(), board_name="", layers=None, maps=("j", "drop", "pmm")):
-    """Simple multi-page PDF of the maps (matplotlib PdfPages)."""
+def write_pdf_maps(path: str, result, contacts=(), probes=(), board_name="", layers=None, maps=("j", "drop", "pmm"),
+                   view=None):
+    """Simple multi-page PDF of the maps (matplotlib PdfPages); ``view`` as for :func:`build_html`."""
     from matplotlib.backends.backend_pdf import PdfPages
     lays = list(layers) if layers else list(result.layers)
+    if view is not None:
+        maps = (view.q,) + tuple(m for m in maps if m != view.q)
+        if view.layer in lays:
+            lays = [view.layer] + [ln for ln in lays if ln != view.layer]
     with PdfPages(path) as pdf:
         for ln in lays:
             for q in maps:
-                fig = report.render_figure(result, ln, q, None, theme="light", palette=report.PALETTES[4],
+                fig = report.render_figure(result, ln, q, None, theme="light", palette=report.PALETTES[4], view=view,
                                            contacts=contacts, probes=[p for p in probes if p["layer"] == ln],
                                            board_name=board_name, dpi=150)
                 pdf.savefig(fig)

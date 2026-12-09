@@ -26,6 +26,7 @@ def _settings(a):
 
 
 def main(argv=None):
+    from . import report
     p = argparse.ArgumentParser(prog="kicad_current_density", description=f"KiCad Current Density {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("nets", "pads", "solve", "view", "snapshot"):
@@ -47,6 +48,8 @@ def main(argv=None):
         s.add_argument("--theme", default="light")
         s.add_argument("--quantities", default="j,drop")
         s.add_argument("--log", action="store_true")
+        s.add_argument("--palette", default=report.PALETTES[0], choices=report.PALETTES,
+                       help="colour palette of the maps (same names as the viewer)")
         s.add_argument("--arrows", action="store_true")
         s.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
@@ -89,8 +92,8 @@ def main(argv=None):
             if q == "j" and not (res.j_amm2[ln] > 0).any():
                 continue
             fn = os.path.join(out, f"{base}_{q}_{ln.replace('.', '_')}.png")
-            report.render_figure(res, ln, q, fn, theme=a.theme, log=a.log, contacts=contacts, board_name=base,
-                                 arrows=a.arrows)
+            report.render_figure(res, ln, q, fn, theme=a.theme, log=a.log, palette=a.palette, contacts=contacts,
+                                 board_name=base, arrows=a.arrows)
     return 0
 
 
