@@ -1,7 +1,7 @@
 # Changelog
 
-## Unreleased
-- **Sources and sinks are footprint pads only.** Free-point placement is gone: the *Ø [mm]* field, the *Ø [mm]* list
+## 1.4.0 (2026-12-08)
+- **Sources and sinks are footprint pads and vias only.** Free-point placement is gone: the *Ø [mm]* field, the *Ø [mm]* list
   column and the round point contact created by clicking bare copper. With *Add source* / *Add sink* active, a click
   on a footprint pad adds it; a click on bare copper adds nothing and the status bar says "Click a pad to add it as a
   source / sink". The pad under the cursor is outlined on hover. *Add pads from list…* is unchanged. Enter-commit tab
@@ -25,8 +25,8 @@
   The HTML report puts the viewed map and layer first and states the style; plots keep a white background. Figure
   titles now name the scale and palette. The command line gained `--palette`.
 - **UI study fixes.** Inline red error line under an invalid field; a visible lock cue under *Selected current* for a
-  locked contact; the Display check boxes in a 2 × 2 grid (the *KiCad colours* box was clipped); wider Ø field; list
-  columns named `I [A]` / `Ø [mm]`; export buttons in three labelled groups; *PDF maps…* button; *Shortcuts* button.
+  locked contact; the Display check boxes in a 2 × 2 grid (the *KiCad colours* box was clipped); list
+  columns named `I [A]`; export buttons in three labelled groups; *PDF maps…* button; *Shortcuts* button.
   Status of every item is in `docs/ui_study.md`.
 - **Enter-to-commit.** In the numeric fields (default copper oz / µm, temperature, via plating, warning disc,
   *Selected current [A]*, Ø, target ΔT) Enter commits the typed value and moves the focus to the next field in the

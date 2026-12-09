@@ -11,7 +11,7 @@ HELP = """KiCad Current Density – quick help
    • In this window: press "Add source" or "Add sink", then click a footprint pad on the map (the pad under the
      cursor is outlined; a click on bare copper does nothing), or right-click a pad and choose "Add as source" /
      "Add as sink". "Add pads from list…" (Ctrl+P) picks REF.PAD entries from a filtered list.
-   Sources and sinks are footprint pads only. Old setups with clicked point contacts: each point is moved to the
+   Sources and sinks are footprint pads and vias only. Old setups with clicked point contacts: each point is moved to the
    pad it sits on, or dropped (a message lists the dropped contacts).
    Select a contact (Ctrl/Shift+click for several) and set "Selected current [A]". Sources are +A, sinks are −A.
    "Balance" keeps the totals equal live: "Sinks follow sources" (default) or "Sources follow sinks", shared

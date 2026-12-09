@@ -177,7 +177,7 @@ background, text and grid colours, never the palette or the scale.
   overlays drawn on the board were not themed.
 
 
-## 5. Sources and sinks are footprint pads only
+## 5. Sources and sinks are footprint pads and vias only
 The free-point contact (click anywhere on copper, *Ø [mm]* diameter) was removed. Why it helps: one kind of contact,
 so the contact list needs no *Ø* column, the *Selected contact* group loses a field, and a click can no longer create a
 contact that is not a real terminal. The cost is that a user who wants to inject current in the middle of a pour must
@@ -191,8 +191,8 @@ place a pad there in KiCad.
   *Lock / unlock*, *Switch to source / sink*. Bare copper: no menu.
 - Old setups: point contacts are snapped to the pad they sit on or dropped, with a message that lists them.
 - Rough edges left: the *Move* tool can still shift a pad contact's copper away from its footprint; the *Layer*
-  drop-down next to the selected contact is now display-only (disabled); vias selected in KiCad
-  are still added as circular contacts.
+  drop-down next to the selected contact is now display-only (disabled). Vias selected in KiCad are still added as
+  contacts (kept on purpose), so the contacts are footprint pads and vias, not arbitrary points.
 - Contact list: right-click a row for *Remove*, *Flip* (source ↔ sink) and *Lock / unlock*. An unselected row is
   selected first; a multi-selection is kept and the menu acts on all selected rows. Same action code as the pad menu.
 - Landing page: the window always opens on *Net & copper*; a saved setup does not restore a tab (setups store none).
