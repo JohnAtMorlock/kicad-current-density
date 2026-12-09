@@ -24,12 +24,12 @@ def test_validate_range_messages():
 
 def test_tab_order():
     o = entry.FIELD_ORDER
-    assert o == ["oz", "um", "temp", "plating", "j_disc", "c_cur", "c_dia", "target_dt"]
+    assert o == ["oz", "um", "temp", "plating", "j_disc", "c_cur", "target_dt"]
     assert entry.next_field(o, "oz") == "um"
     assert entry.next_field(o, "target_dt") == "oz"                 # wraps
     assert entry.next_field(o, "um", backwards=True) == "oz"
     assert entry.next_field(o, "oz", backwards=True) == "target_dt"
-    assert entry.next_field(o, "c_cur", available=lambda n: n != "c_dia") == "target_dt"
+    assert entry.next_field(o, "c_cur") == "target_dt"
     assert entry.next_field(o, "nope") is None
 
 

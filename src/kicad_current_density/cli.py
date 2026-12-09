@@ -33,7 +33,7 @@ def main(argv=None):
         s = sub.add_parser(name)
         s.add_argument("board")
         s.add_argument("--net", action="append", default=[])
-        s.add_argument("-c", "--contact", action="append", default=[], help="U1.3=+5 | J1=-5 | @x,y,layer,dia=+2")
+        s.add_argument("-c", "--contact", action="append", default=[], help="U1.3=+5 | J1=-5 (footprint pads); an old @x,y point spec is snapped to the pad under it")
         s.add_argument("--cell", type=float, default=0.1)
         s.add_argument("--temp", type=float, default=25.0)
         s.add_argument("--plating", type=float, default=25.0)

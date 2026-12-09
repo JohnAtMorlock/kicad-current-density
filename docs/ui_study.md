@@ -175,3 +175,24 @@ background, text and grid colours, never the palette or the scale.
   palette is used. The map uses the theme's board background and copper colours when a readable user theme exists.
 - Not done: dialog chrome colours are not taken from a KiCad board theme (a board theme has no widget colours), and
   overlays drawn on the board were not themed.
+
+
+## 5. Sources and sinks are footprint pads only
+The free-point contact (click anywhere on copper, *Ø [mm]* diameter) was removed. Why it helps: one kind of contact,
+so the contact list needs no *Ø* column, the *Selected contact* group loses a field, and a click can no longer create a
+contact that is not a real terminal. The cost is that a user who wants to inject current in the middle of a pour must
+place a pad there in KiCad.
+
+- *Add source (+)* / *Add sink (−)*: press, then click a footprint pad. Bare copper: status "Click a pad to add it as a
+  source / sink".
+- The pad under the cursor is outlined while the pointer moves over the map (hit-test of the pads, only the outline
+  artist is redrawn).
+- Right-click on a pad: context menu, *Add as source* / *Add as sink*; for a pad that is already a contact: *Remove*,
+  *Lock / unlock*, *Switch to source / sink*. Bare copper: no menu.
+- Old setups: point contacts are snapped to the pad they sit on or dropped, with a message that lists them.
+- Rough edges left: the *Move* tool can still shift a pad contact's copper away from its footprint; the *Layer*
+  drop-down next to the selected contact is now display-only (disabled); vias selected in KiCad
+  are still added as circular contacts.
+- Contact list: right-click a row for *Remove*, *Flip* (source ↔ sink) and *Lock / unlock*. An unselected row is
+  selected first; a multi-selection is kept and the menu acts on all selected rows. Same action code as the pad menu.
+- Landing page: the window always opens on *Net & copper*; a saved setup does not restore a tab (setups store none).

@@ -171,6 +171,7 @@ def load_setup(path: str) -> dict:
     if int(d.get("version", 1)) > SETUP_VERSION:
         raise ValueError(f"setup file version {d.get('version')} is newer than this plugin supports")
     d["contact_objects"] = [_contact_from_dict(c) for c in d.get("contacts", [])]
+    d["point_contacts"] = [c.name for c in d["contact_objects"] if not c.polys]   # old circular point contacts
     d["balance_migrated"] = migrate_balance(d.get("balance"))
     return d
 

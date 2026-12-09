@@ -1,5 +1,4 @@
-"""wxPython + matplotlib viewer: net picker, click-to-place contacts, solve, heat maps, probes, exports.
-
+"""wxPython + matplotlib viewer: net picker, footprint-pad sources and sinks, solve, heat maps, probes, exports.
 Dark UI; exports can use the light print style.
 Runs standalone (python -m kicad_current_density view board.kicad_pcb) or inside KiCad (SWIG ActionPlugin
 or IPC plugin) with a `hooks` object that talks to the board.
@@ -236,6 +235,8 @@ class ViewerFrame(wx.Frame):
         self.hooks = hooks
         self.st = settings or Settings()
         self.contacts: List[Contact] = list(contacts or [])
+        self._point_notes: List[str] = []
+        self._migrate_points()          # sources and sinks are footprint pads only
         self.result = None
         self.probes: List[dict] = []
         self.place_mode = None       # "source" | "sink" | None
@@ -406,7 +407,6 @@ class ViewerFrame(wx.Frame):
             "j_disc": dict(w=self.j_disc, label="Warning disc radius", unit="mm", lo=0.05, hi=20.0, commit=self._commit_setting),
             "c_cur": dict(w=self.c_cur, label="Selected current", unit="A", lo=-10000.0, hi=10000.0,
                           commit=self._commit_contact),
-            "c_dia": dict(w=self.c_dia, label="Diameter", unit="mm", lo=0.05, hi=100.0, commit=self._commit_contact),
             "target_dt": dict(w=self.target_dt, label="Target ΔT", unit="°C", lo=1.0, hi=100.0, commit=self._commit_noop),
         }
         self._field_of_window = {}
@@ -660,8 +660,8 @@ class ViewerFrame(wx.Frame):
         bh = wx.BoxSizer(wx.HORIZONTAL)
         self.b_src = wx.ToggleButton(P, label="Add &source (+)")
         self.b_snk = wx.ToggleButton(P, label="Add s&ink (−)")
-        self.b_src.SetToolTip("Add a source: click the map, or a pad to use its real copper. Ctrl+1. Esc cancels.")
-        self.b_snk.SetToolTip("Add a sink: click the map, or a pad to use its real copper. Ctrl+2. Esc cancels.")
+        self.b_src.SetToolTip("Add a source: press, then click a footprint pad on the map\n(or use Add pads from list). Ctrl+1. Esc cancels.")
+        self.b_snk.SetToolTip("Add a sink: press, then click a footprint pad on the map\n(or use Add pads from list). Ctrl+2. Esc cancels.")
         for b, m in ((self.b_src, "source"), (self.b_snk, "sink")):
             _style(b, FIELD)
             b.Bind(wx.EVT_TOGGLEBUTTON, lambda e, m=m: self.on_place_mode(m))
@@ -674,13 +674,14 @@ class ViewerFrame(wx.Frame):
                             "Add the pads, footprints or vias currently selected in the PCB editor"), 0, wx.EXPAND | wx.ALL, 3)
         self.clist = wx.ListCtrl(P, style=wx.LC_REPORT, size=(-1, 130))
         _style(self.clist, FIELD)
-        for i_, (c, w) in enumerate((("Contact", 104), ("I [A]", 56), ("Layer", 72), ("Ø [mm]", 58), ("Mode", 56), ("Lock", 40))):
+        for i_, (c, w) in enumerate((("Contact", 120), ("I [A]", 56), ("Layer", 84), ("Mode", 64), ("Lock", 44))):
             self.clist.InsertColumn(i_, c, width=w)
         self.clist.SetToolTip("Sources (+A, red) and sinks (−A, blue). Click to select; Ctrl/Shift+click selects several.\n"
-                              "Columns: Contact name · I [A] current · Layer · Ø [mm] (pad = real copper) · "
+                              "Columns: Contact name · I [A] current · Layer · "
                               "Mode (equipotential / uniform) · Lock (L = keeps its current when balancing, "
                               "F = takes the remainder)")
         self.clist.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_contact_sel)
+        self.clist.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self.on_list_right_click)
         L.Add(self.clist, 0, wx.EXPAND | wx.ALL, 3)
         bh2 = wx.BoxSizer(wx.HORIZONTAL)
         bh2.Add(self._btn(P, "&Remove", self.on_remove_contact,
@@ -700,10 +701,6 @@ class ViewerFrame(wx.Frame):
         self.c_cur.SetToolTip("Current of the selected contact(s) in amps:\nsources positive, sinks negative.\n"
                               "Press Enter or use the arrows to apply it.\nWith Balance on, the other side follows.")
         er.Add(self.c_cur, 0, wx.RIGHT, 8)
-        er.Add(self._label(P, "Ø [mm]"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
-        self.c_dia = self._spin(P, 1.0, 0.05, 100, 2, 1.0, self.on_contact_edit, width=100)
-        self.c_dia.SetToolTip("Diameter of a clicked (round) contact. Pads use their real copper shape.")
-        er.Add(self.c_dia)
         L.Add(er, 0, wx.ALL, 3)
         self.lock_note = self._label(P, "", color=WARN_Y)
         L.Add(self.lock_note, 0, wx.LEFT | wx.BOTTOM, 6)
@@ -712,8 +709,8 @@ class ViewerFrame(wx.Frame):
         er2.Add(self._label(P, "Layer"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.c_layer = wx.ComboBox(P, choices=[], style=wx.CB_READONLY)
         _style(self.c_layer, FIELD)
-        self.c_layer.SetToolTip("Copper layer of a clicked contact (pads use their own layers)")
-        self.c_layer.Bind(wx.EVT_COMBOBOX, self.on_contact_edit)
+        self.c_layer.SetToolTip("Copper layers of the selected pad (read from the board)")
+        self.c_layer.Enable(False)      # display only: a pad keeps the layers it is flashed on
         er2.Add(self.c_layer, 1, wx.RIGHT, 8)
         er2.Add(self._label(P, "Mode"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.c_mode = wx.ComboBox(P, choices=["equipotential", "uniform"], style=wx.CB_READONLY)
@@ -787,7 +784,7 @@ class ViewerFrame(wx.Frame):
         left.SetSizer(L)
         self.nb.AddPage(self._tab_nets, "Net && copper")
         self.nb.AddPage(self._tab_contacts, "Sources && sinks")
-        self.nb.SetSelection(1)
+        self.nb.SetSelection(0)      # landing page: Net & copper
         left = self.nb
         # second control column (right edge)
         side = wx.ScrolledWindow(self, style=wx.VSCROLL)
@@ -926,6 +923,9 @@ class ViewerFrame(wx.Frame):
         right.SetSizer(R)
         self.canvas.mpl_connect("motion_notify_event", self.on_motion)
         self.canvas.mpl_connect("button_press_event", self.on_click)
+        self.canvas.mpl_connect("motion_notify_event", self.on_hover)
+        self._hover_pad = None
+        self._hover_artists = []
         self.canvas.mpl_connect("scroll_event", self.on_scroll)
         root.Add(left, 0, wx.EXPAND)
         root.Add(right, 1, wx.EXPAND)
@@ -1129,6 +1129,8 @@ class ViewerFrame(wx.Frame):
         self.redraw()
 
     def redraw(self, keep_view=True):
+        self._hover_artists = []            # fig.clear() below removes them
+        self._hover_pad = None
         T = PLOT_THEME or report.THEMES["dark"]
         old = None
         if keep_view and self.fig.axes and getattr(self, "_view_key", None) == self._cur_view_key():
@@ -1170,7 +1172,7 @@ class ViewerFrame(wx.Frame):
             ax.tick_params(colors=T["fg"], labelsize=8)
             for s in ax.spines.values(): s.set_color(T["grid"])
             ax.set_xlabel("x [mm]", color=T["fg"]); ax.set_ylabel("y [mm]", color=T["fg"])
-            ax.set_title(f"Copper of {', '.join(self._checked_nets())} – {layer} (click to place contacts, then Solve)",
+            ax.set_title(f"Copper of {', '.join(self._checked_nets())} – {layer} (click a pad to add it, then Solve)",
                          color=T["fg"], fontsize=11)
             cax.set_visible(False)
         else:
@@ -1232,7 +1234,7 @@ class ViewerFrame(wx.Frame):
             else:
                 s += "   (no copper)"
         if self.place_mode:
-            s += f"   [click to place {self.place_mode}]"
+            s += f"   [click a pad to add it as {self.place_mode}]"
         if self.probe_mode:
             s += "   [probe: click to pin]"
         if self.move_mode:
@@ -1244,7 +1246,15 @@ class ViewerFrame(wx.Frame):
         return padpick.find_pad_at(self.snap, x, y, layer, self._checked_nets())
 
     def on_click(self, evt):
-        if evt.inaxes is None or not self.fig.axes or evt.inaxes is not self.fig.axes[0] or evt.button != 1:
+        if evt.inaxes is None or not self.fig.axes or evt.inaxes is not self.fig.axes[0]:
+            return
+        if evt.button == 3:                 # right-click: pad context menu (bare copper: nothing)
+            if not self.toolbar.mode:
+                pad = self._hover_pad_at(evt.xdata, evt.ydata)
+                if pad is not None:
+                    self._popup_pad_menu(pad)
+            return
+        if evt.button != 1:
             return
         if self.toolbar.mode:   # pan/zoom active
             return
@@ -1270,14 +1280,13 @@ class ViewerFrame(wx.Frame):
             src = self.place_mode == "source"
             cur = padpick.default_current(self.contacts, src)
             pad = self._pad_at(x, y, layer)
-            if pad is not None:
-                if any(c.name == pad.label for c in self.contacts):
-                    self.SetStatusText(f"{pad.label} is already a contact")
-                    return
-                c = padpick.pad_contact(pad, cur)
-            else:
-                k = sum(1 for c in self.contacts if (c.current > 0) == src) + 1
-                c = Contact(f"{'S' if src else 'K'}{k}", cur, [layer], x, y, float(self.c_dia.GetValue() or 1.0))
+            if pad is None:                     # sources and sinks are footprint pads only
+                self.SetStatusText(f"Click a pad to add it as a {self.place_mode} (or use Add pads from list)")
+                return
+            if any(c.name == pad.label for c in self.contacts):
+                self.SetStatusText(f"{pad.label} is already a contact")
+                return
+            c = padpick.pad_contact(pad, cur)
             self._checkpoint("add " + c.name)
             self.contacts.append(c)
             self._rebalance()
@@ -1289,6 +1298,124 @@ class ViewerFrame(wx.Frame):
             self.probes.append({"x": x, "y": y, "layer": layer})
             self._refresh_probes()
             self.redraw()
+
+    # ------------------------------------------------------------------ pad hover and right-click menu
+    def _hover_pad_at(self, x, y):
+        """Footprint pad whose copper covers (x, y): the displayed layer first, then the other copper layers."""
+        nets = self._checked_nets()
+        layer = self.layer.GetStringSelection()
+        pad = padpick.find_pad_at(self.snap, x, y, layer, nets)
+        if pad is None:
+            for ln in self.snap.layer_names():
+                if ln != layer:
+                    pad = padpick.find_pad_at(self.snap, x, y, ln, nets)
+                    if pad is not None:
+                        break
+        return pad
+
+    def _clear_hover(self):
+        for a in self._hover_artists:
+            try:
+                a.remove()
+            except ValueError:
+                pass
+        had = bool(self._hover_artists)
+        self._hover_artists = []
+        self._hover_pad = None
+        return had
+
+    def _draw_hover(self, pad):
+        import matplotlib.patches as mp
+        layer = self.layer.GetStringSelection()
+        ax = self.fig.axes[0]
+        polys = pad.polys.get(layer) or [poly for pl in pad.polys.values() for poly in pl]
+        for poly in polys:
+            pts = np.asarray(poly[0], float)
+            # yellow dashed outline over a dark halo: visible on copper, on the background and on the contact colours
+            halo = mp.Polygon(pts, closed=True, fill=False, ec="#101010", lw=5.0, zorder=9)
+            a = mp.Polygon(pts, closed=True, fill=False, ec="#ffe14d", lw=2.4, ls=(0, (4, 2)), zorder=10)
+            ax.add_patch(halo)
+            ax.add_patch(a)
+            self._hover_artists += [halo, a]
+        self._hover_pad = pad.label
+
+    def on_hover(self, evt):
+        if not self.fig.axes or evt.inaxes is not self.fig.axes[0] or self.toolbar.mode:
+            if self._clear_hover():
+                self.canvas.draw_idle()
+            return
+        pad = self._hover_pad_at(evt.xdata, evt.ydata)
+        label = pad.label if pad is not None else None
+        if label == self._hover_pad:
+            return
+        self._clear_hover()
+        if pad is not None:
+            self._draw_hover(pad)
+        self.canvas.draw_idle()
+
+    def _apply_menu_action(self, idx, action, label):
+        """Shared by the map's pad menu and the contact list's menu: one undo step, then the live Balance."""
+        if not idx and action not in ("add_source", "add_sink"):
+            return
+        self._checkpoint(f"{action} {label}")
+        if action == "remove" and self.float_contact is not None and any(self.contacts[i] is self.float_contact for i in idx):
+            self.float_contact = None
+        padpick.apply_contact_action(self.contacts, idx, action)
+        self._rebalance()
+        keep = None if action == "remove" else [i for i in idx if i < len(self.contacts)]
+        self._refresh_contacts(select=keep[0] if keep else None)
+        for i in (keep or [])[1:]:
+            self.clist.Select(i)
+        self.result = None
+        self.redraw()
+
+    def on_pad_menu(self, pad, action):
+        """One action of the pad context menu on the map."""
+        idx = next((i for i, c in enumerate(self.contacts) if c.name == pad.label), None)
+        if action in ("add_source", "add_sink"):
+            if idx is not None:
+                return
+            self._checkpoint("add " + pad.label)
+            self.contacts.append(padpick.pad_contact(pad, padpick.default_current(self.contacts, action == "add_source")))
+            self._rebalance()
+            self._refresh_contacts(select=len(self.contacts) - 1)
+            self.result = None
+            self.redraw()
+            return
+        if idx is not None:
+            self._apply_menu_action([idx], action, pad.label)
+
+    def select_list_row_for_menu(self, row):
+        """A right-clicked row that is not selected becomes the selection; an already selected row keeps the
+        multi-selection, so the menu acts on all selected rows."""
+        if row < 0 or row >= len(self.contacts):
+            return []
+        if row not in self._sel_contacts():
+            for i in self._sel_contacts():
+                self.clist.Select(i, 0)
+            self.clist.Select(row)
+            self.clist.Focus(row)
+        return self._sel_contacts()
+
+    def on_list_right_click(self, evt):
+        idx = self.select_list_row_for_menu(evt.GetIndex())
+        items = padpick.list_menu_items(self.contacts, idx)
+        if not items:
+            return
+        menu = wx.Menu()
+        for aid, label in items:
+            item = menu.Append(wx.ID_ANY, label)
+            menu.Bind(wx.EVT_MENU, lambda e, a=aid, ix=list(idx): self._apply_menu_action(ix, a, "contact"), item)
+        self.clist.PopupMenu(menu)
+        menu.Destroy()
+
+    def _popup_pad_menu(self, pad):
+        menu = wx.Menu()
+        for aid, label in padpick.context_menu_items(pad.label, self.contacts):
+            item = menu.Append(wx.ID_ANY, label)
+            menu.Bind(wx.EVT_MENU, lambda e, a=aid: self.on_pad_menu(pad, a), item)
+        self.canvas.PopupMenu(menu)
+        menu.Destroy()
 
     # ------------------------------------------------------------------ contacts
     def on_place_mode(self, mode):
@@ -1313,9 +1440,8 @@ class ViewerFrame(wx.Frame):
             self.clist.InsertItem(i, c.name)
             self.clist.SetItem(i, 1, f"{c.current:+.4g}")
             self.clist.SetItem(i, 2, "/".join(c.layers) if len(c.layers) <= 2 else f"{len(c.layers)} layers")
-            self.clist.SetItem(i, 3, "pad" if c.polys else f"{c.diameter:g}")
-            self.clist.SetItem(i, 4, c.mode[:5])
-            self.clist.SetItem(i, 5, ("L" if getattr(c, "locked", False) else "") + (" F" if c is self.float_contact else ""))
+            self.clist.SetItem(i, 3, c.mode[:5])
+            self.clist.SetItem(i, 4, ("L" if getattr(c, "locked", False) else "") + (" F" if c is self.float_contact else ""))
             self.clist.SetItemTextColour(i, SRC_C if c.current > 0 else SNK_C)
         if select is not None and 0 <= select < len(self.contacts):
             self.clist.Select(select)
@@ -1410,7 +1536,6 @@ class ViewerFrame(wx.Frame):
             return
         c = self.contacts[i]
         self.c_cur.SetValue(c.current)
-        self.c_dia.SetValue(c.diameter)
         self._update_lock_note()
         if c.layers and c.layers[0] in self.snap.layer_names():
             self.c_layer.SetSelection(self.snap.layer_names().index(c.layers[0]))
@@ -1432,11 +1557,6 @@ class ViewerFrame(wx.Frame):
                 if follow != "off" and (c.current < 0) == (follow == "sinks") and not getattr(c, "locked", False):
                     c.locked = True
                     msgs.append(c.name)
-            if not c.polys:
-                c.diameter = float(self.c_dia.GetValue())
-                ln = self.c_layer.GetStringSelection()
-                if ln:
-                    c.layers = [ln]
             c.mode = self.c_mode.GetStringSelection() or "equipotential"
         if msgs:
             self.SetStatusText(f"{', '.join(msgs)}: current set by hand on the following side, contact locked "
@@ -1790,7 +1910,7 @@ class ViewerFrame(wx.Frame):
         self._update_undo_buttons()
 
     def _restore_state(self, st):
-        self.contacts = list(st.contacts)
+        self.contacts = self._migrate_list(list(st.contacts))[0]      # undo never brings back a point contact
         self.bal_follow.SetSelection(balance.FOLLOW.index(st.follow) if st.follow in balance.FOLLOW else 1)
         self.bal_split.SetSelection(balance.SPLITS.index(st.split) if st.split in balance.SPLITS else 0)
         self.float_contact = self.contacts[st.floating] if st.floating is not None and st.floating < len(self.contacts) else None
@@ -1896,15 +2016,42 @@ class ViewerFrame(wx.Frame):
             return
         self._checkpoint("load setup")
         self.apply_setup(data)
-        self.SetStatusText(f"Loaded setup {path}" + (" (board changed)" if warn else ""))
+        self.SetStatusText(f"Loaded setup {path}" + (" (board changed)" if warn else "")
+                           + (" · " + self._point_notes[-1].replace("\n", " ") if self._point_notes else ""))
+        self.show_point_notes()
+
+    def _migrate_points(self):
+        """Replace old circular point contacts by the footprint pad they sit on, or drop them. Returns the note."""
+        if all(c.polys for c in self.contacts):
+            return ""
+        self.contacts, msg = self._migrate_list(self.contacts)
+        if msg:
+            self._point_notes.append(msg)
+        return msg
+
+    def _migrate_list(self, contacts):
+        pts = [c for c in contacts if not c.polys]
+        self._mig_map = {k: k for k in range(len(contacts))}
+        if not pts:
+            return list(contacts), ""
+        m = padpick.migrate_point_contacts(self.snap, contacts)
+        self._mig_map = m.index_map
+        return m.contacts, m.message
+
+    def show_point_notes(self):
+        if self._point_notes:
+            wx.MessageBox("\n\n".join(self._point_notes), "Point contacts", wx.ICON_INFORMATION)
+            self._point_notes = []
 
     def apply_setup(self, data):
         self.contacts = list(data["contact_objects"])
+        note = self._migrate_points()
         b = data.get("balance") or {}
         m = data.get("balance_migrated") or setup.migrate_balance(b)      # also reads files from before 1.3.3
         self.bal_follow.SetSelection(balance.FOLLOW.index(m["follow"]))
         self.bal_split.SetSelection(balance.SPLITS.index(m["split"]))
         fi = m["floating_index"]
+        fi = self._mig_map.get(fi) if isinstance(fi, int) else None     # indices shift when a point was dropped
         self.float_contact = self.contacts[fi] if isinstance(fi, int) and 0 <= fi < len(self.contacts) else None
         st = data.get("settings") or {}
         if st:
@@ -1953,6 +2100,7 @@ def run_viewer(snap, contacts=None, nets=None, settings=None, board=None, hooks=
         nets = []
     frame = ViewerFrame(snap, contacts, nets, settings, board, hooks)
     frame.Show()
+    wx.CallAfter(frame.show_point_notes)       # old point contacts snapped to pads or dropped
     if own if block is None else block:
         app.MainLoop()
     return frame

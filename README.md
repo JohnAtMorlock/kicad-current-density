@@ -22,7 +22,9 @@ UI design notes and an audit of the window: [docs/ui_study.md](docs/ui_study.md)
   viewer, the data reports and the PNG exports state each layer's value source.
 - **Vias from the board's own definitions:** each via's actual drill, pad diameter, type (through, blind, buried, micro)
   and start/end layers; netclass and Board Setup via sizes are reported; plating is labelled *assumed* unless you set it.
-- **Sources and sinks:** select pads, footprints or vias in KiCad before launching, or click on copper in the viewer.
+- **Sources and sinks:** footprint pads only. Select pads or footprints in KiCad before launching, click a pad on the
+  viewer map, right-click a pad for a menu (*Add as source* / *Add as sink*), or use *Add pads from list…*.
+  Right-click a row of the contact list for *Remove*, *Flip* (source ↔ sink) and *Lock / unlock*.
   The *Balance* row keeps the source and sink totals equal; a clear error is shown when there is no conductive path.
 - **2.5-D finite-volume solver** (SciPy sparse, direct or AMG-CG). A 4-layer board with 600 k unknowns solves in about 10 s.
 - **Outputs:** voltage drop (mV), current density |J| (A/mm²), current per width, power density, per-via currents, contact
@@ -121,8 +123,8 @@ Package metadata is validated against the official PCM schema (`packaging/`); `p
 4. In the viewer:
    - tick the net(s); pours are listed first
    - check the copper, temperature, plating and grid settings
-   - add contacts with *Add source (+)* / *Add sink (−)*, then click the map; a click on a pad uses that pad's
-     real copper (see below)
+   - add contacts with *Add source (+)* / *Add sink (−)*, then click a footprint pad on the map, or right-click a
+     pad and choose *Add as source* / *Add as sink* (see below)
    - select a contact and set *Selected current [A]*, choose how to *Balance*, then **Solve**
 5. Choose the map, layer, palette and scale. Hover to read values, and click to pin probes.
 6. Export PNG, CSV or reports, or use *Overlay on board* (*Remove overlay* undoes it).
@@ -145,7 +147,7 @@ not added twice. The CLI `-c U1.3=+2` form uses the same pad copper.
 sinks follow sources) and the split *Equal / By pad area / Remainder*. It is applied live whenever contacts or currents
 change, so there is no separate *Match totals*, *Balance now* or *Total current* any more: to carry a given total, set
 the source currents and let the sinks follow (or the reverse). *Equal* shares the following side's total equally, *By pad
-area* by copper area (pad area, or the circle area of a clicked contact), *Remainder* lets the selected contact on that
+area* by copper area (the pad's copper area), *Remainder* lets the selected contact on that
 side take what the others leave (otherwise the last unlocked one). *Lock / unlock selected* marks contacts as a manual
 override; locked contacts (`L` in the list, `F` = remainder contact) are never changed, and a current typed on the side
 that follows locks that contact. If the totals cannot be met (nothing to follow, everything locked, locked contacts above
@@ -154,7 +156,7 @@ below the dropdowns is read-only: *Sources 4 A · Sinks −4 A ✓ balanced* (re
 asks *Balance and solve* / *Solve anyway* / *Cancel* when the currents do not match.
 
 **Selected current.** One field, *Selected current [A]* (sources +, sinks −), edits the selected contact(s) in place;
-Ctrl/Shift+click selects several contacts in the list. Ø, layer and mode of a clicked contact are next to it.
+Ctrl/Shift+click selects several contacts in the list. The layer and mode of the selected pad are next to it.
 
 **Tooltips.** Every button, field, dropdown, checkbox and list has a hover tip, with the keyboard shortcut where there is
 one (for example *Solve (Enter / F5)*); the list's tip also explains its columns.

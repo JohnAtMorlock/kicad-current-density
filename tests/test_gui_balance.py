@@ -96,7 +96,7 @@ def test_enter_commits_and_moves_focus(frame):
     f.c_cur.SetValue(2.5)
     _enter(f, wx)
     assert abs(f.c_cur.GetValue() - 2.5) < 1e-9
-    assert f._field_for_focus() == "c_dia", f._field_for_focus()
+    assert f._field_for_focus() == "target_dt", f._field_for_focus()   # Ø is gone: next is target ΔT
 
 
 def test_bad_value_is_kept_and_flagged(frame):
@@ -158,9 +158,119 @@ def test_lock_cue_and_export_buttons(frame):
     assert "PDF maps…" in btns and "Shortcuts" in btns
 
 
-def test_dia_spin_is_wide_enough_for_its_arrows(frame):
+
+
+def _map_click(f, x, y, button=1):
+    from types import SimpleNamespace
+    ax = f.fig.axes[0]
+    f.on_click(SimpleNamespace(inaxes=ax, xdata=x, ydata=y, button=button))
+
+
+def _pads(f, pads):
+    f.on_clear_contacts(None)
+    padpick_ = None
+    return {k: v for k, v in pads.items()}
+
+
+def test_click_on_pad_adds_it_and_bare_copper_does_nothing(frame):
+    f, pads, _ = frame
+    f.nb.SetSelection(1)
+    f.on_clear_contacts(None)
+    p = pads["S5A.1"]
+    f.place_mode = "source"
+    _map_click(f, p.x, p.y)
+    assert [c.name for c in f.contacts] == ["S5A.1"] and f.contacts[0].polys
+    _map_click(f, -500.0, -500.0)                       # bare: nothing added
+    assert [c.name for c in f.contacts] == ["S5A.1"]
+    assert "Click a pad to add it as a source" in f.GetStatusBar().GetStatusText()
+    f.place_mode = None
+
+
+def test_pad_context_menu_actions_are_single_undo_steps(frame):
+    f, pads, _ = frame
+    f.on_clear_contacts(None)
+    a, b = pads["S5A.1"], pads["S5B.1"]
+    f.on_pad_menu(a, "add_source")
+    assert [c.name for c in f.contacts] == ["S5A.1"] and f.contacts[0].current > 0
+    f.on_pad_menu(b, "add_sink")
+    assert [c.name for c in f.contacts] == ["S5A.1", "S5B.1"] and f.contacts[1].current < 0
+    n = len(f.undo_stack.undo)
+    f.on_pad_menu(b, "lock")
+    assert f.contacts[1].locked
+    f.on_pad_menu(b, "unlock")
+    assert not f.contacts[1].locked
+    f.on_pad_menu(a, "to_sink")
+    assert f.contacts[0].current < 0
+    assert len(f.undo_stack.undo) == n + 3
+    f.on_pad_menu(a, "remove")
+    assert [c.name for c in f.contacts] == ["S5B.1"]
+    f.on_undo(None)
+    assert [c.name for c in f.contacts] == ["S5A.1", "S5B.1"]      # one undo brings it back
+
+
+def test_hover_highlight_only_redraws_its_own_artist(frame):
+    from types import SimpleNamespace
+    f, pads, _ = frame
+    p = pads["S5A.1"]
+    ax = f.fig.axes[0]
+    n0 = len(ax.patches)
+    f.on_hover(SimpleNamespace(inaxes=ax, xdata=p.x, ydata=p.y))
+    assert f._hover_pad == "S5A.1" and len(ax.patches) > n0
+    f.on_hover(SimpleNamespace(inaxes=ax, xdata=-500.0, ydata=-500.0))
+    assert f._hover_pad is None and len(ax.patches) == n0
+
+
+def test_contact_list_menu_acts_on_all_selected_rows_one_undo_step(frame):
+    f, pads, padpick_ = frame
+    f.on_clear_contacts(None)
+    padpick_.add_pads(f.contacts, [pads["S5A.1"]], True); padpick_.add_pads(f.contacts, [pads["S5B.1"]], False)
+    f.contacts[0].current = 4; f.contacts[1].current = -4
+    f._refresh_contacts(select=0)
+    # right-click on an unselected row selects it first
+    f.clist.Select(0, 0)
+    assert f.select_list_row_for_menu(1) == [1]
+    # multi-selection: right-click inside it keeps both
+    f.clist.Select(0)
+    idx = f.select_list_row_for_menu(1)
+    assert sorted(idx) == [0, 1]
+    n = len(f.undo_stack.undo)
+    f._apply_menu_action(idx, "flip", "contact")
+    assert cur(f) == [-4, 4]
+    assert len(f.undo_stack.undo) == n + 1
+    f._apply_menu_action([0, 1], "lock", "contact")
+    assert all(c.locked for c in f.contacts)
+    f._apply_menu_action([0, 1], "unlock", "contact")
+    assert not any(c.locked for c in f.contacts)
+    f._apply_menu_action([0, 1], "remove", "contact")
+    assert f.contacts == []
+    f.on_undo(None)
+    assert len(f.contacts) == 2
+
+
+def test_old_point_contacts_migrated_in_viewer(frame):
+    from kicad_current_density.geometry import Contact
+    f, pads, _ = frame
+    p = pads["S5A.1"]
+    f._point_notes = []
+    f.contacts = [Contact("S1", 4.0, ["F.Cu"], p.x, p.y, 1.0), Contact("K9", -4.0, ["F.Cu"], 999.0, 999.0)]
+    f._migrate_points()
+    assert [c.name for c in f.contacts] == ["S5A.1"] and f.contacts[0].polys
+    assert len(f._point_notes) == 1 and "Dropped (not on a footprint pad): K9" in f._point_notes[0]
+    f._point_notes = []
+
+
+def test_plugin_opens_on_net_and_copper_tab(frame):
     f, _, _ = frame
-    assert f.c_dia.GetSize().GetWidth() >= 100
-    right = f.c_dia.GetScreenPosition().x + f.c_dia.GetSize().GetWidth()
-    page_right = f.c_dia.GetParent().GetScreenPosition().x + f.c_dia.GetParent().GetSize().GetWidth()
-    assert right <= page_right
+    assert f.nb.GetPageText(0) == "Net & copper"
+    # a fresh frame, after another one was left on the other tab
+    import wx
+    from kicad_current_density import viewer
+    f.nb.SetSelection(1)
+    g = viewer.ViewerFrame(f.snap, nets=["T5"])
+    try:
+        assert g.nb.GetSelection() == 0
+        g.nb.SetSelection(1)
+        g.apply_setup({"contact_objects": [], "balance": {}, "settings": {}, "nets": []})
+        assert g.nb.GetSelection() == 1          # loading a setup mid-session does not switch tabs
+    finally:
+        g.Destroy()

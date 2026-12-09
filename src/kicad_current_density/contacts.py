@@ -32,31 +32,30 @@ def from_footprint(snap: BoardSnapshot, ref: str, net: str, current: float, name
     return Contact(name or f"{ref}:{net}", current, layers, x, y, 1.0, polys)
 
 
-def circle(x: float, y: float, layer: str, current: float, diameter: float = 1.0, name: Optional[str] = None,
-           mode: str = "equipotential") -> Contact:
-    return Contact(name or f"{'src' if current > 0 else 'snk'}@{x:.2f},{y:.2f}", current, [layer], x, y, diameter,
-                   mode=mode)
-
 
 _SPEC = re.compile(r"^(?P<what>[^:=]+)[:=](?P<cur>[+-]?[0-9.eE+-]+)$")
 
 
 def parse_spec(snap: BoardSnapshot, spec: str, net: str) -> Contact:
-    """CLI contact spec:
+    """CLI contact spec (footprint pads only):
        U1.3=+5          pad U1 pin 3 sources 5 A
        J1=-5            all pads of J1 on the net sink 5 A
-       @12.5,30,F.Cu,1.5=+2   circle at (12.5, 30) mm on F.Cu, 1.5 mm diameter
+       @12.5,30=+2      old point spec: the point is snapped to the footprint pad under it, or rejected
     """
     m = _SPEC.match(spec.strip())
     if not m:
         raise ValueError(f"bad contact spec '{spec}'")
     what, cur = m.group("what"), float(m.group("cur"))
     if what.startswith("@"):
+        from . import padpick
         parts = what[1:].split(",")
         x, y = float(parts[0]), float(parts[1])
-        layer = parts[2] if len(parts) > 2 else snap.layers[0].name
-        d = float(parts[3]) if len(parts) > 3 else 1.0
-        return circle(x, y, layer, cur, d)
+        layer = parts[2] if len(parts) > 2 and parts[2] else None
+        pad = padpick.find_pad_near(snap, x, y, [layer] if layer else None)
+        if pad is None or not padpick.pad_layers(pad):
+            raise ValueError(f"contact spec '{spec}': sources and sinks are footprint pads only and "
+                             f"({x:g}, {y:g}) is not on a pad; use REF.PAD, e.g. U1.3=+5")
+        return padpick.pad_contact(pad, cur)
     if "." in what:
         return from_pad(snap, what, cur)
     return from_footprint(snap, what, net, cur)

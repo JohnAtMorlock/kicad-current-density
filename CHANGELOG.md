@@ -1,6 +1,22 @@
 # Changelog
 
 ## Unreleased
+- **Sources and sinks are footprint pads only.** Free-point placement is gone: the *Ø [mm]* field, the *Ø [mm]* list
+  column and the round point contact created by clicking bare copper. With *Add source* / *Add sink* active, a click
+  on a footprint pad adds it; a click on bare copper adds nothing and the status bar says "Click a pad to add it as a
+  source / sink". The pad under the cursor is outlined on hover. *Add pads from list…* is unchanged. Enter-commit tab
+  order: *Selected current [A]* → *Target ΔT*.
+- **Right-click a pad** on the map for a menu: *Add as source* / *Add as sink*, or, if the pad is already a contact,
+  *Remove*, *Lock / unlock* and *Switch to source / sink*. Each action is one undo step and goes through the live
+  Balance. Right-click on bare copper does nothing.
+- **Contact list right-click.** Right-clicking a row in the *Sources & sinks* list opens *Remove*, *Flip …
+  to sink / source* and *Lock / unlock*. A right-clicked row that was not selected becomes the selection; with several
+  rows selected the menu acts on all of them. It shares its action code (`padpick.apply_contact_action`) with the
+  map's pad menu; each action is one undo step and the live Balance runs afterwards.
+- **Landing page.** The plugin always opens on the *Net & copper* tab. Loading a setup does not switch tabs.
+- **Old setups and CLI specs with point contacts** load without crashing: a point on a pad becomes that pad (keeping
+  current, lock and mode); a point not on a pad is dropped and listed in a dialog and the status bar. The command-line
+  `@x,y` spec is snapped to the pad under the point, or rejected with a message naming a pad instead.
 - **Exports match the view.** The heat-map PNG, the HTML report, the new PDF maps and the board overlay now use exactly
   what the viewer shows: map type, layer, linear / log scale, palette (colour, *White-hot* = white is dense,
   *Black-hot* = black is dense, red-hot, viridis, monochrome red) and the flow-arrow, via and copper-outline toggles.

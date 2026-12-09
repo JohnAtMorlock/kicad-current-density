@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 FIELD_ORDER: List[str] = [
     "oz", "um",              # 2 Copper & material: default copper (oz and µm are linked)
     "temp", "plating", "j_disc",
-    "c_cur", "c_dia",        # 3 Selected contact
+    "c_cur",                 # 3 Selected contact
     "target_dt",             # 8 Export
 ]
 

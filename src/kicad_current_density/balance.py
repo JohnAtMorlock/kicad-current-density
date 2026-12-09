@@ -5,7 +5,7 @@ Rules (all currents in A, signs as stored on the contacts: sources +, sinks -):
   With a total set, the unlocked sources are scaled (or split if they are zero) so that the sources add up to it.
 - Unlocked sinks share the part of that total that the locked sinks do not already take:
     equal      every unlocked sink gets the same share
-    area       shares proportional to the contact area (pad copper, or the circle for a clicked contact)
+    area       shares proportional to the contact area (the pad copper)
     floating   the one floating sink takes what is left after every other sink
 - Locked contacts (manual override) never change.
 """

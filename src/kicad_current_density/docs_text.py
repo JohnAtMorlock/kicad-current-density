@@ -8,8 +8,11 @@ HELP = """KiCad Current Density – quick help
    is listed. Set temperature and via plating (shown as "assumed" until you change it; KiCad stores no plating thickness).
 3. Place contacts:
    • In KiCad: select pads / footprints / vias before launching (or press "Add KiCad selection").
-   • In this window: press "Add source" or "Add sink", then click on copper of the active layer; a click on a pad
-     uses that pad's real copper. "Add pads from list…" (Ctrl+P) picks REF.PAD entries from a filtered list.
+   • In this window: press "Add source" or "Add sink", then click a footprint pad on the map (the pad under the
+     cursor is outlined; a click on bare copper does nothing), or right-click a pad and choose "Add as source" /
+     "Add as sink". "Add pads from list…" (Ctrl+P) picks REF.PAD entries from a filtered list.
+   Sources and sinks are footprint pads only. Old setups with clicked point contacts: each point is moved to the
+   pad it sits on, or dropped (a message lists the dropped contacts).
    Select a contact (Ctrl/Shift+click for several) and set "Selected current [A]". Sources are +A, sinks are −A.
    "Balance" keeps the totals equal live: "Sinks follow sources" (default) or "Sources follow sinks", shared
    Equal / By pad area / Remainder (the selected contact takes what the others leave); "Off" keeps typed values.
@@ -37,7 +40,7 @@ PHYSICAL MODEL
 • Vias and plated through-holes are vertical resistors between the layers they span:
   R = L / (σ π (r_o² − r_i²)),  r_o = drill/2, r_i = r_o − plating thickness, L = layer spacing
   from the stackup. Blind/buried/micro vias span only their layer pair.
-• Contacts: circular (diameter, default 1 mm) or pad-shaped. "Equipotential" contacts model a soldered
+• Contacts are footprint pads and use the pad's real copper. "Equipotential" contacts model a soldered
   lead or terminal; "uniform" contacts inject current evenly over their area.
 • Sparse linear system (Kirchhoff current law) solved with SuperLU (direct) or AMG-preconditioned CG.
 
@@ -80,7 +83,9 @@ Solve and edit
   Tab / Shift+Tab         Next / previous control
   Esc                     Cancel the active tool (place, move, probe) or deselect
   Delete / Backspace      Remove the selected source or sink (not while typing in a field)
-  Ctrl+1 / Ctrl+2         Add a source / a sink by clicking the map
+  Ctrl+1 / Ctrl+2         Add a source / a sink: then click a footprint pad on the map
+  Right-click a pad       Menu: add as source / sink (or remove, lock, switch source/sink)
+  Right-click a list row  Menu: remove, flip source ↔ sink, lock / unlock (all selected rows)
   Ctrl+P                  Add pads from the list
   Ctrl+Z                  Undo (inside a text field: undo the typing)
   Ctrl+Y, Ctrl+Shift+Z    Redo
