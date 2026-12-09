@@ -12,6 +12,7 @@ BOARD = os.path.join(os.path.dirname(__file__), "..", "examples", "kcd_test_boar
 
 @pytest.fixture(scope="module")
 def snap():
+    pytest.importorskip("pcbnew")
     return load(BOARD)[0]
 
 
