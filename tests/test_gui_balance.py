@@ -77,3 +77,40 @@ def test_every_control_has_a_tooltip(frame):
                 and not w.GetToolTipText():
             missing.append(w.GetLabel() or type(w).__name__)
     assert not missing, missing
+
+
+def _enter(f, wx):
+    e = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+    e.SetKeyCode(wx.WXK_RETURN)
+    f.GetEventHandler().ProcessEvent(e)
+    end = time.time() + 0.3
+    while time.time() < end:
+        wx.GetApp().Yield(); time.sleep(0.02)
+
+
+def test_enter_commits_and_moves_focus(frame):
+    import wx
+    f, _, _ = frame
+    f.nb.SetSelection(1)
+    f.c_cur.SetFocus()
+    f.c_cur.SetValue(2.5)
+    _enter(f, wx)
+    assert abs(f.c_cur.GetValue() - 2.5) < 1e-9
+    assert f._field_for_focus() == "c_dia", f._field_for_focus()
+
+
+def test_bad_value_is_kept_and_flagged(frame):
+    import wx
+    f, _, _ = frame
+    f.nb.SetSelection(0)
+    f.temp.SetFocus()
+    before = f.temp.GetValue()
+    f.temp.SetValue("")                        # GTK clamps out-of-range numbers itself; an empty field is invalid
+    _enter(f, wx)
+    assert "temp" in f._field_flag
+    assert "enter a number" in f.GetStatusBar().GetStatusText()
+    assert f.temp.GetTextValue() == ""                  # typed (empty) text kept, nothing committed
+    assert f._field_for_focus() == "temp"                # focus stays
+    f.temp.SetValue(before)
+    _enter(f, wx)
+    assert "temp" not in f._field_flag

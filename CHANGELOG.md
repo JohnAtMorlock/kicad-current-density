@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+- **Enter-to-commit.** In the numeric fields (default copper oz / µm, temperature, via plating, warning disc,
+  *Selected current [A]*, Ø, target ΔT) Enter commits the typed value and moves the focus to the next field in the
+  panel flow, switching the left tab when needed; leaving a field commits it too. Invalid input is not committed: the
+  field is highlighted red and the status bar says why. Enter on the Solve button and F5 still solve. New module `entry`.
+- **Colours follow the system.** The dialog colours are derived from `wx.SystemSettings` (light or dark) instead of a
+  fixed dark palette. A *KiCad colours* check box lets the map use the active KiCad user colour theme (board background
+  and copper colours) when it is stored as a file; built-in KiCad themes are compiled in and fall back to the system
+  palette. New module `kicad_theme`.
+- **UI study.** `docs/ui_study.md`: design practices, an audit of the window and a prioritised fix list.
+
 ## 1.3.3 (2026-12-08)
 - **Streamlined left panel.** Flow is now top to bottom: add contacts, *Selected contact* (one *Selected current [A]* field
   plus Ø / layer / mode, *Lock / unlock*), *Balance*, Undo / Redo / Save / Load, then Solve. Controls on the

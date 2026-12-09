@@ -9,10 +9,13 @@ def key_action(key: str, focus: str, place_mode: bool = False, tool_active: bool
     """What a key press does in the main window.
 
     focus: 'button' (a button has the focus, Enter presses it), 'text' (a text or number field, which keeps
-           Backspace/Delete for editing), 'list' (the contact list) or 'other'.
-    Returns 'solve', 'cancel', 'remove' or '' (let the widget handle the key).
+           Backspace/Delete for editing), 'entry' (a numeric entry field: Enter commits it and moves to the next
+           field), 'list' (the contact list) or 'other'.
+    Returns 'solve', 'commit', 'cancel', 'remove' or '' (let the widget handle the key).
     """
     if key == ENTER:
+        if focus == "entry":
+            return "commit"
         if focus == "button" or busy:
             return ""
         return "solve"

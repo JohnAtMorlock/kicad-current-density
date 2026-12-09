@@ -1,0 +1,20 @@
+{
+  "board": {
+    "background": "rgb(255, 255, 255)",
+    "grid": "rgb(170, 170, 170)",
+    "grid_axis": "rgb(0, 0, 132)",
+    "cursor": "rgb(0, 0, 0)",
+    "copper": {"f": "rgb(200, 52, 52)", "b": "rgb(77, 127, 196)"},
+    "f_silks": "rgb(0, 96, 96)",
+    "b_silks": "rgb(110, 70, 140)",
+    "f_fab": "rgb(90, 90, 90)",
+    "f_crtyd": "rgb(170, 60, 170)",
+    "edge_cuts": "rgb(20, 20, 20)",
+    "pad_front": "rgb(200, 52, 52)",
+    "pad_back": "rgb(77, 127, 196)",
+    "ratsnest": "rgb(0, 100, 0)",
+    "worksheet": "rgb(130, 0, 0)",
+    "anchor": "rgb(0, 0, 255)"
+  },
+  "meta": {"name": "user", "version": 5}
+}

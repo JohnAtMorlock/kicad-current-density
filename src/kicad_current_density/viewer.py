@@ -24,7 +24,7 @@ from matplotlib.backends.backend_wxagg import FigureCanvasWxAgg, NavigationToolb
 from . import toolbar_png
 toolbar_png.install(NavigationToolbar2WxAgg)
 
-from . import theme
+from . import theme, entry, kicad_theme
 from . import balance, ipc2152, keys, padpick, physics, power, report, report_html, setup, __version__
 from .docs_text import DOCS, HELP
 from .geometry import BoardSnapshot, Contact
@@ -40,6 +40,34 @@ ACCENT = wx.Colour(255, 140, 64)
 WARN_Y = wx.Colour(255, 205, 60)
 WARN_R = wx.Colour(255, 85, 75)
 OK_G = wx.Colour(120, 210, 120)
+SRC_C = wx.Colour(255, 90, 79)
+SNK_C = wx.Colour(90, 160, 255)
+INVALID_BG = wx.Colour(120, 30, 30)
+INVALID_FG = wx.Colour(255, 255, 255)
+PLOT_THEME = None            # map colours when a KiCad theme or the light system palette applies
+PALETTE = {}
+
+
+def apply_system_palette(force_dark=None):
+    """Rebind the module colour constants from the desktop / KiCad widget colours (call after a wx.App exists)."""
+    global BG, PANEL, FIELD, FG, MUTED, ACCENT, WARN_Y, WARN_R, OK_G, SRC_C, SNK_C, INVALID_BG, INVALID_FG, PALETTE
+    def rgb(c):
+        return (c.Red(), c.Green(), c.Blue())
+    try:
+        bg = rgb(wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW))
+        fg = rgb(wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOWTEXT))
+        btn = rgb(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE))
+        hl = rgb(wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
+    except Exception:
+        return
+    dark = theme.is_dark(bg) if force_dark is None else force_dark
+    p = theme.system_palette(bg, fg, btn, hl, dark)
+    PALETTE = p
+    C = wx.Colour
+    BG, PANEL, FIELD, FG = C(*p["bg"]), C(*p["panel"]), C(*p["field"]), C(*p["fg"])
+    MUTED, ACCENT, WARN_Y, WARN_R, OK_G = C(*p["muted"]), C(*p["accent"]), C(*p["warn"]), C(*p["error"]), C(*p["ok"])
+    SRC_C, SNK_C = C(*p["source"]), C(*p["sink"])
+    INVALID_BG, INVALID_FG = C(*p["invalid_bg"]), C(*p["invalid_fg"])
 
 QUANTITY_KEYS = ["drop", "j", "k", "pmm", "p", "copper"]
 QUANTITY_LABELS = ["Voltage drop [mV]", "|J| current density [A/mm²]", "Current per width [A/mm]",
@@ -47,7 +75,9 @@ QUANTITY_LABELS = ["Voltage drop [mV]", "|J| current density [A/mm²]", "Current
 RESOLUTIONS = ["Auto", "0.05", "0.075", "0.1", "0.15", "0.2", "0.25", "0.35", "0.5"]
 
 
-def _style(w, bg=PANEL, fg=FG):
+def _style(w, bg=None, fg=None):
+    bg = PANEL if bg is None else bg
+    fg = FG if fg is None else fg
     try:
         w.SetBackgroundColour(bg)
         w.SetForegroundColour(fg)
@@ -200,6 +230,7 @@ class ViewerFrame(wx.Frame):
                  board=None, hooks=None, title_suffix=""):
         super().__init__(None, title=f"KiCad Current Density – {snap.name}{title_suffix}", size=(1600, 1000))
         self._fit_to_display()
+        apply_system_palette()
         self.snap = snap
         self.board = board
         self.hooks = hooks
@@ -242,6 +273,8 @@ class ViewerFrame(wx.Frame):
         while w is not None and w is not self:
             if isinstance(w, (wx.Button, wx.ToggleButton)):
                 return "button"
+            if w in getattr(self, "_field_of_window", {}):
+                return "entry"
             if isinstance(w, (wx.TextCtrl, wx.SpinCtrlDouble, wx.SearchCtrl, wx.ComboBox)):
                 return "text"
             if isinstance(w, wx.ListCtrl):
@@ -271,7 +304,11 @@ class ViewerFrame(wx.Frame):
         act = keys.key_action(name, self._focus_kind(), bool(self.place_mode or self.probe_mode or self.move_mode),
                               bool(self.toolbar.mode),
                               self._sel_contact() is not None, self.busy)
-        if act == "solve":
+        if act == "commit":
+            name = self._field_for_focus()
+            if name is not None:
+                self.commit_field(name, advance=True, backwards=evt.ShiftDown())
+        elif act == "solve":
             if self._focus_kind() == "text":
                 self.on_contact_edit(None)      # commit a field being edited first
             self.on_solve(None)
@@ -310,7 +347,8 @@ class ViewerFrame(wx.Frame):
         self.on_place_mode(mode)
 
     # ------------------------------------------------------------------ UI
-    def _label(self, parent, text, bold=False, color=FG, size=None):
+    def _label(self, parent, text, bold=False, color=None, size=None):
+        color = FG if color is None else color
         t = wx.StaticText(parent, label=text)
         f = t.GetFont()
         if bold:
@@ -343,6 +381,156 @@ class ViewerFrame(wx.Frame):
         if tip:
             b.SetToolTip(tip)
         return b
+
+    # ------------------------------------------------------------------ enter-to-commit
+    def _spin_text(self, s):
+        for ch in s.GetChildren():
+            if isinstance(ch, wx.TextCtrl):
+                return ch.GetValue()
+        return s.GetTextValue() if hasattr(s, "GetTextValue") else str(s.GetValue())
+
+    def _spin_set_text(self, s, text):
+        for ch in s.GetChildren():
+            if isinstance(ch, wx.TextCtrl):
+                ch.SetValue(text); return
+        s.SetValue(float(text))
+
+    def _register_fields(self):
+        """name -> field description, in the panel flow order (entry.FIELD_ORDER)."""
+        self._fields = {
+            "oz": dict(w=self.oz, label="Default copper (oz)", unit="oz", lo=0.1, hi=20.0, commit=self._commit_setting),
+            "um": dict(w=self.um, label="Default copper (µm)", unit="µm", lo=1.0, hi=700.0, commit=self._commit_setting),
+            "temp": dict(w=self.temp, label="Temperature", unit="°C", lo=physics.T_MIN_C, hi=physics.T_MAX_C,
+                         commit=self._commit_setting),
+            "plating": dict(w=self.plating, label="Via plating", unit="µm", lo=1.0, hi=100.0, commit=self._commit_setting),
+            "j_disc": dict(w=self.j_disc, label="Warning disc radius", unit="mm", lo=0.05, hi=20.0, commit=self._commit_setting),
+            "c_cur": dict(w=self.c_cur, label="Selected current", unit="A", lo=-10000.0, hi=10000.0,
+                          commit=self._commit_contact),
+            "c_dia": dict(w=self.c_dia, label="Diameter", unit="mm", lo=0.05, hi=100.0, commit=self._commit_contact),
+            "target_dt": dict(w=self.target_dt, label="Target ΔT", unit="°C", lo=1.0, hi=100.0, commit=self._commit_noop),
+        }
+        self._field_of_window = {}
+        self._field_flag = {}
+        self._field_orig = {}
+        for name in entry.FIELD_ORDER:
+            f = self._fields[name]
+            w = f["w"]
+            self._field_of_window[w] = name
+            for ch in w.GetChildren():
+                self._field_of_window[ch] = name
+                ch.Bind(wx.EVT_KILL_FOCUS, self._on_field_kill_focus)
+            w.Bind(wx.EVT_KILL_FOCUS, self._on_field_kill_focus)
+
+    def _field_for_focus(self):
+        w = wx.Window.FindFocus()
+        while w is not None and w is not self:
+            if w in self._field_of_window:
+                return self._field_of_window[w]
+            w = w.GetParent()
+        return None
+
+    def _on_field_kill_focus(self, evt):
+        evt.Skip()
+        name = self._field_of_window.get(evt.GetEventObject())
+        if name is not None:
+            wx.CallAfter(self._commit_on_focus_loss, name)
+
+    def _commit_on_focus_loss(self, name):
+        if getattr(self, "_committing", False) or name not in getattr(self, "_fields", {}):
+            return
+        f = self._fields[name]
+        v, _ = entry.parse_number(self._spin_text(f["w"]))
+        if v is not None and abs(v - self._stored_value(name)) < 1e-12:
+            self._set_field_flag(name, False)
+            return
+        self.commit_field(name, advance=False)
+
+    def _fmt(self, name, v):
+        return f"{v:.{self._fields[name]['w'].GetDigits()}f}"
+
+    def _stored_value(self, name):
+        f = self._fields[name]
+        return float(f["w"].GetValue())
+
+    def _set_field_flag(self, name, bad, msg=""):
+        f = self._fields[name]
+        w = f["w"]
+        if bad:
+            if name not in self._field_flag:
+                self._field_orig[name] = (w.GetBackgroundColour(), w.GetForegroundColour())
+            self._field_flag[name] = True
+            bg, fg = INVALID_BG, INVALID_FG
+        else:
+            if name not in self._field_flag:
+                return
+            del self._field_flag[name]
+            bg, fg = self._field_orig.pop(name)
+        targets = [w] + [ch for ch in w.GetChildren() if isinstance(ch, wx.TextCtrl)]
+        for t in targets:
+            t.SetBackgroundColour(bg); t.SetForegroundColour(fg); t.Refresh()
+        if msg:
+            self.SetStatusText(msg)
+
+    def commit_field(self, name, advance=True, backwards=False) -> bool:
+        """Validate and commit a numeric field. Bad input: keep the typed text, flag the field, stay there.
+        On success move the focus to the next field in the panel flow (Enter) unless ``advance`` is False."""
+        f = self._fields[name]
+        w = f["w"]
+        text = self._spin_text(w)
+        v, msg = entry.validate_number(text, f["lo"], f["hi"], f"{f['label']} [{f['unit']}]")
+        if v is None:
+            self._set_field_flag(name, True, msg + "  (not saved)")
+            return False
+        self._set_field_flag(name, False)
+        if self.GetStatusBar() is not None and "(not saved)" in self.GetStatusBar().GetStatusText():
+            self.SetStatusText(f"{f['label']}: {v:g} {f['unit']} saved")
+        self._committing = True
+        try:
+            w.SetValue(v)
+            f["commit"](name)
+        finally:
+            self._committing = False
+        if advance:
+            nxt = entry.next_field(entry.FIELD_ORDER, name, self._field_available, backwards)
+            if nxt is not None:
+                self._focus_field(nxt)
+        return True
+
+    def _field_available(self, name):
+        w = self._fields[name]["w"]
+        return w.IsEnabled() and w.IsShownOnScreen()
+
+    def _focus_field(self, name):
+        w = self._fields[name]["w"]
+        nb = self.nb
+        page = w
+        while page is not None and page.GetParent() is not nb:
+            page = page.GetParent()
+        if page is not None:
+            for i in range(nb.GetPageCount()):
+                if nb.GetPage(i) is page and nb.GetSelection() != i:
+                    nb.SetSelection(i)
+        w.SetFocus()
+        try:
+            for ch in w.GetChildren():
+                if isinstance(ch, wx.TextCtrl):
+                    ch.SelectAll(); break
+        except Exception:
+            pass
+
+    def _commit_noop(self, name):
+        pass
+
+    def _commit_setting(self, name):
+        if name == "oz":
+            self.um.SetValue(round(physics.oz_to_um(self.oz.GetValue()), 1))
+        elif name == "um":
+            self.oz.SetValue(round(physics.um_to_oz(self.um.GetValue()), 3))
+        if name == "plating":
+            self._update_net_info()
+
+    def _commit_contact(self, name):
+        self.on_contact_edit(None)
 
     def _build_ui(self):
         root = wx.BoxSizer(wx.HORIZONTAL)
@@ -577,7 +765,12 @@ class ViewerFrame(wx.Frame):
         self.cb_arrows = wx.CheckBox(P, label="Flow arrows"); _style(self.cb_arrows)
         self.cb_vias = wx.CheckBox(P, label="Vias"); self.cb_vias.SetValue(True); _style(self.cb_vias)
         self.cb_ghost = wx.CheckBox(P, label="Copper outline"); self.cb_ghost.SetValue(True); _style(self.cb_ghost)
-        for cb in (self.cb_arrows, self.cb_vias, self.cb_ghost):
+        self.cb_kicad_theme = wx.CheckBox(P, label="KiCad colours"); self.cb_kicad_theme.SetValue(True)
+        _style(self.cb_kicad_theme)
+        self.cb_kicad_theme.SetToolTip("Use the active KiCad PCB colour theme (board background, copper colours) for the map.\n"
+                                       "Built-in KiCad themes cannot be read from a file; then the system palette is used.")
+        self.cb_kicad_theme.Bind(wx.EVT_CHECKBOX, self.on_kicad_theme_toggle)
+        for cb in (self.cb_arrows, self.cb_vias, self.cb_ghost, self.cb_kicad_theme):
             oh.Add(cb, 0, wx.RIGHT, 8)
             cb.Bind(wx.EVT_CHECKBOX, lambda e: self.redraw())
         L.Add(oh, 0, wx.ALL, 3)
@@ -654,7 +847,8 @@ class ViewerFrame(wx.Frame):
         right = wx.Panel(self)
         _style(right, BG)
         R = wx.BoxSizer(wx.VERTICAL)
-        self.fig = Figure(facecolor=report.THEMES["dark"]["bg"])
+        self._update_plot_theme()
+        self.fig = Figure(facecolor=(PLOT_THEME or report.THEMES["dark"])["bg"])
         self.canvas = FigureCanvasWxAgg(right, -1, self.fig)
         self.canvas.SetMinSize((320, 240))      # the figure's own size must not push the side panel off-screen
         self.toolbar = NavigationToolbar2WxAgg(self.canvas)
@@ -676,6 +870,7 @@ class ViewerFrame(wx.Frame):
         self.CreateStatusBar()
         self.SetStatusText("Ready")
         self._apply_tooltips()
+        self._register_fields()
         theme.apply_contrast(self)      # white text in dark entry boxes (light GTK themes draw dark text)
 
     # ------------------------------------------------------------------ tooltips
@@ -834,8 +1029,34 @@ class ViewerFrame(wx.Frame):
     def _q(self):
         return QUANTITY_KEYS[self.q.GetSelection()]
 
+    def _update_plot_theme(self):
+        """Map colours: the active KiCad theme's board colours if readable and enabled, else the system palette
+        (light system -> light map), else the dark default."""
+        global PLOT_THEME
+        PLOT_THEME = None
+        use = getattr(self, "cb_kicad_theme", None) is None or self.cb_kicad_theme.GetValue()
+        kt, note = (None, "")
+        if use:
+            try:
+                kt, note = kicad_theme.load_active_theme()
+            except Exception as ex:
+                kt, note = None, str(ex)
+        sys_dark = bool(PALETTE.get("dark", True))
+        if kt is not None:
+            PLOT_THEME = theme.plot_theme(sys_dark, kt)
+        elif not sys_dark:
+            PLOT_THEME = theme.plot_theme(False)
+        self._kicad_theme_note = note
+
+    def on_kicad_theme_toggle(self, evt):
+        self._update_plot_theme()
+        if getattr(self, "_kicad_theme_note", ""):
+            self.SetStatusText(self._kicad_theme_note)
+        self.fig.set_facecolor((PLOT_THEME or report.THEMES["dark"])["bg"])
+        self.redraw()
+
     def redraw(self, keep_view=True):
-        T = report.THEMES["dark"]
+        T = PLOT_THEME or report.THEMES["dark"]
         old = None
         if keep_view and self.fig.axes and getattr(self, "_view_key", None) == self._cur_view_key():
             a = self.fig.axes[0]
@@ -1021,7 +1242,7 @@ class ViewerFrame(wx.Frame):
             self.clist.SetItem(i, 3, "pad" if c.polys else f"{c.diameter:g}")
             self.clist.SetItem(i, 4, c.mode[:5])
             self.clist.SetItem(i, 5, ("L" if getattr(c, "locked", False) else "") + (" F" if c is self.float_contact else ""))
-            self.clist.SetItemTextColour(i, WARN_R if c.current > 0 else wx.Colour(90, 160, 255))
+            self.clist.SetItemTextColour(i, SRC_C if c.current > 0 else SNK_C)
         if select is not None and 0 <= select < len(self.contacts):
             self.clist.Select(select)
         self._update_balance_label()
@@ -1110,7 +1331,7 @@ class ViewerFrame(wx.Frame):
         idx = self._sel_contacts()
         if not idx:
             return
-        self._checkpoint("edit " + self.contacts[idx[0]].name)          # one undo step, balancing included
+        snap_before = copy.deepcopy(self._edit_state("edit " + self.contacts[idx[0]].name))   # one undo step
         follow = self._follow()
         cur = float(self.c_cur.GetValue())
         msgs = []
@@ -1131,6 +1352,12 @@ class ViewerFrame(wx.Frame):
         if msgs:
             self.SetStatusText(f"{', '.join(msgs)}: current set by hand on the following side, contact locked "
                                "(Lock / unlock to release)")
+        changed = any(abs(a.current - b.current) > 1e-12 or a.diameter != b.diameter or a.layers != b.layers
+                      or a.mode != b.mode or getattr(a, "locked", False) != getattr(b, "locked", False)
+                      for a, b in zip(snap_before.contacts, self.contacts))
+        if changed:
+            self.undo_stack.push(snap_before)
+            self._update_undo_buttons()
         self._rebalance()
         self._refresh_contacts(select=idx[0])
         for i in idx[1:]:
