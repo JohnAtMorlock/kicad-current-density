@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 (2026-12-10)
+- **Right-click menus open at the click.** The pad menu on the map and the contact-list menu open where the user clicked
+  (the position comes from the click event), not at a fixed spot.
+- **Warning text matches Results.** The CAUTION / DANGER banner uses the same words and units as the Results text:
+  *Disc-avg |J|*, *99th-pct |J|*, *Peak |J|* and A/mm².
+- ***Copper & material* on one grid.** Label, field and unit per row (*Default copper* oz, *= thickness* µm,
+  *Temperature* °C, *Via plating* µm, *Grid cell*, *Warning disc radius* mm); *Temperature* is no longer clipped.
+- **Shorter tooltips.** The five tooltips over 160 characters are cut to two short lines.
+- **Scroll margin** under the last item of the right panel (*Help*).
+- **Tests.** The version is checked to live in one place; one tab-label test accepts wx 3.3's escaped "Net && copper".
+
 ## 1.4.0 (2026-12-08)
 - **Sources and sinks are footprint pads and vias only.** Free-point placement is gone: the *Ø [mm]* field, the *Ø [mm]* list
   column and the round point contact created by clicking bare copper. With *Add source* / *Add sink* active, a click
