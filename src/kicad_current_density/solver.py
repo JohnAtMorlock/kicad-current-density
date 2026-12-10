@@ -611,17 +611,17 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
         totals["j_disc_layer"] = jdisc_loc[0]; totals["j_disc_x"] = jdisc_loc[1]; totals["j_disc_y"] = jdisc_loc[2]
     j_warn = jdisc
     h_txt = f"grid h={h:g} mm"
-    p99_txt = f"99th-percentile |J| {j_p99:.1f} A/mm^2"
+    p99_txt = f"99th-pct |J| {j_p99:.1f} A/mm²"
     if j_warn > physics.J_DANGER_A_MM2:
         warnings.append(
-            f"DANGER: disc-averaged |J| ({r_disc:g} mm radius) {j_warn:.1f} A/mm^2 > {physics.J_DANGER_A_MM2:.0f} A/mm^2 "
+            f"DANGER: Disc-avg |J| ({r_disc:g} mm radius) {j_warn:.1f} A/mm² > {physics.J_DANGER_A_MM2:.0f} A/mm² "
             f"({h_txt}; {p99_txt}). Estimated current density is very high for this copper thickness. "
-            f"Risk of excessive heating. Raw peak |J| {jpk:.1f} A/mm^2 is mesh-dependent."
+            f"Risk of excessive heating. Peak |J| {jpk:.1f} A/mm² is mesh-dependent."
         )
     elif j_warn > physics.J_CAUTION_A_MM2:
         warnings.append(
-            f"CAUTION: disc-averaged |J| ({r_disc:g} mm radius) {j_warn:.1f} A/mm^2 > {physics.J_CAUTION_A_MM2:.0f} A/mm^2 "
-            f"({h_txt}; {p99_txt}). Raw peak |J| {jpk:.1f} A/mm^2 is mesh-dependent."
+            f"CAUTION: Disc-avg |J| ({r_disc:g} mm radius) {j_warn:.1f} A/mm² > {physics.J_CAUTION_A_MM2:.0f} A/mm² "
+            f"({h_txt}; {p99_txt}). Peak |J| {jpk:.1f} A/mm² is mesh-dependent."
         )
     Vk = np.nan_to_num(np.where(keep, V, 0.0))
     P_quad = float(Vk @ (Lap @ Vk))

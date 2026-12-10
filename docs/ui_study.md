@@ -129,14 +129,21 @@ Status after the second pass (done / partial / not done).
 | P1 | Stop silently locking a contact when a current is typed on the following side | S–M | **Done** (as a cue) | The lock stays (it protects a hand-typed value) but is now visible: a yellow line "🔒 Locked: Balance keeps this current. Alt+L releases it." under *Selected current* while a locked contact is selected, plus the *L* in the list and the status message. |
 | P1 | Make the list header and progress gauge follow the palette on GTK | M | **Not done** | Both are drawn by the GTK theme and ignore wx colours; the system palette already makes them readable. Would need owner-drawn widgets. |
 | P2 | Editable I [A] column in the contact list | M | **Not done** | Needs an in-place editor in a wx.ListCtrl; *Selected current [A]* covers the need. |
-| P2 | Units inside labels consistently and label/field alignment on a grid | S | **Partial** | List columns now read `I [A]` and `Ø [mm]` like the fields. The grid alignment of label and field columns is not done. |
-| P2 | Shorten tooltips | S | **Not done** | Content, not code; the longest ones were not cut in this pass. |
+| P2 | Units inside labels consistently and label/field alignment on a grid | S | **Done** | *Copper & material* is one grid, label · field · unit, one quantity per row (*Default copper* oz, *= thickness* µm, *Temperature* °C, *Via plating* µm, *Grid cell*, *Warning disc radius* mm), so the label column no longer clips *Temperature*. List columns read `I [A]`. |
+| P2 | Shorten tooltips | S | **Done** | The five tips over 160 characters (contact list, Balance mode, *KiCad colours*, *Selected current*, *Light print background*) are cut to two short lines; none is over 150 characters now. |
 | P2 | Fix clipped Ø spin arrows in narrow windows | S | **Done** | Ø spin is 100 px wide (was 80) and the *Display* check boxes are now a 2 × 2 grid, which also fixes the clipped *KiCad colours* box. |
 | P2 | Pad picking by clicking in the PCB editor | M–L | **Not done** | Needs the PCB editor's selection events (IPC API); a large change. *Select KiCad selection* and the pad list cover it. |
 | P3 | Real progress / interruptible solve | L | **Not done** | `spsolve` is one blocking call; an iterative solver or chunked work is a rewrite. |
 | P3 | PDF report | S–M | **Done** | *PDF maps…* writes the maps of every layer to one PDF in the viewer's scale and palette (`write_pdf_maps`). |
 | P3 | Group export buttons and add a shortcut list | S | **Done** | Export is three labelled groups (*Images and reports*, *Data and analysis*, *On the PCB*); a *Shortcuts* button lists the keys. |
 | P3 | Follow KiCad themes for built-in themes | M | **Not done** | They are compiled into KiCad and not available as files (section 4). |
+
+Left open on purpose (each needs owner-drawn widgets, a new editor or a rewrite, not a small fix): list header and
+progress gauge colours on GTK, the editable *I [A]* list column, picking pads by clicking in the PCB editor, an
+interruptible solve, and built-in KiCad theme colours.
+
+Context menus (pad, contact list) open at the click position: the position is taken from the mouse event and passed to
+`PopupMenu`, not read from the pointer.
 
 ### 3.1 Exports match the view
 All plot exports use one `report.ViewState` built from the viewer controls (`ViewerFrame.view_state()`): map type,

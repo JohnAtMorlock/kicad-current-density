@@ -610,34 +610,28 @@ class ViewerFrame(wx.Frame):
 
         # copper
         self._section(L, P, "2  Copper && material")
-        g = wx.FlexGridSizer(0, 3, 4, 6)
-        g.Add(self._label(P, "Default copper"), 0, wx.ALIGN_CENTER_VERTICAL)
+        g = wx.FlexGridSizer(0, 3, 4, 6)       # one row per quantity: label | field | unit (same grid for all rows)
+        VC = wx.ALIGN_CENTER_VERTICAL
+
+        def row(label, field, unit=""):
+            g.Add(self._label(P, label), 0, VC); g.Add(field, 0, VC)
+            u = self._label(P, unit); g.Add(u, 0, VC)
+            return u
         self.oz = self._spin(P, round(physics.um_to_oz(self.st.default_copper_um), 3), 0.1, 20, 2, 1.0, self.on_oz)
         self.um = self._spin(P, self.st.default_copper_um, 1, 700, 1, 1.0, self.on_um)
-        h1 = wx.BoxSizer(wx.HORIZONTAL); h1.Add(self.oz); h1.Add(self._label(P, " oz"), 0, wx.ALIGN_CENTER_VERTICAL)
-        h2 = wx.BoxSizer(wx.HORIZONTAL); h2.Add(self.um); h2.Add(self._label(P, " µm"), 0, wx.ALIGN_CENTER_VERTICAL)
-        g.Add(h1); g.Add(h2)
-        g.Add(self._label(P, "Temperature"), 0, wx.ALIGN_CENTER_VERTICAL)
+        row("Default copper", self.oz, "oz")
+        row("  = thickness", self.um, "µm")
         self.temp = self._spin(P, self.st.temperature_c, physics.T_MIN_C, physics.T_MAX_C, 1, 1.0)
-        h3 = wx.BoxSizer(wx.HORIZONTAL); h3.Add(self.temp); h3.Add(self._label(P, " °C"), 0, wx.ALIGN_CENTER_VERTICAL)
-        g.Add(h3); g.Add((1, 1))
-        g.Add(self._label(P, "Via plating"), 0, wx.ALIGN_CENTER_VERTICAL)
+        row("Temperature", self.temp, "°C")
         self.plating = self._spin(P, self.st.plating_um, 1, 100, 1, 1.0)
-        self.plating_lbl = self._label(P, " µm (assumed)")
         self.plating.Bind(wx.EVT_SPINCTRLDOUBLE, lambda e: self._update_net_info())
-        h4 = wx.BoxSizer(wx.HORIZONTAL); h4.Add(self.plating); h4.Add(self.plating_lbl, 0, wx.ALIGN_CENTER_VERTICAL)
-        g.Add(h4); g.Add((1, 1))
-        g.Add(self._label(P, "Grid cell"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.res = wx.Choice(P, choices=[r if r == "Auto" else r + " mm" for r in RESOLUTIONS])
+        self.plating_lbl = row("Via plating", self.plating, "µm (assumed)")
+        self.res = wx.Choice(P, choices=[r if r == "Auto" else r + " mm" for r in RESOLUTIONS], size=(95, -1))
         _style(self.res, FIELD)
         self.res.SetSelection(0)
-        g.Add(self.res); g.Add((1, 1))
-        g.Add(self._label(P, "Warning disc"), 0, wx.ALIGN_CENTER_VERTICAL)
+        row("Grid cell", self.res)
         self.j_disc = self._spin(P, self.st.j_avg_disc_mm, 0.05, 20, 2, 0.1)
-        h_disc = wx.BoxSizer(wx.HORIZONTAL)
-        h_disc.Add(self.j_disc)
-        h_disc.Add(self._label(P, " mm radius"), 0, wx.ALIGN_CENTER_VERTICAL)
-        g.Add(h_disc); g.Add((1, 1))
+        row("Warning disc radius", self.j_disc, "mm")
         L.Add(g, 0, wx.ALL, 3)
         self.use_stackup = wx.CheckBox(P, label="Use board stackup thickness when present")
         self.use_stackup.SetValue(self.st.use_stackup_thickness)
@@ -676,10 +670,8 @@ class ViewerFrame(wx.Frame):
         _style(self.clist, FIELD)
         for i_, (c, w) in enumerate((("Contact", 120), ("I [A]", 56), ("Layer", 84), ("Mode", 64), ("Lock", 44))):
             self.clist.InsertColumn(i_, c, width=w)
-        self.clist.SetToolTip("Sources (+A, red) and sinks (−A, blue). Click to select; Ctrl/Shift+click selects several.\n"
-                              "Columns: Contact name · I [A] current · Layer · "
-                              "Mode (equipotential / uniform) · Lock (L = keeps its current when balancing, "
-                              "F = takes the remainder)")
+        self.clist.SetToolTip("Sources (+A, red), sinks (−A, blue). Ctrl/Shift+click selects several.\n"
+                              "Columns: name · I [A] · layer · mode · L = locked, F = takes the remainder")
         self.clist.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_contact_sel)
         self.clist.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self.on_list_right_click)
         L.Add(self.clist, 0, wx.EXPAND | wx.ALL, 3)
@@ -698,8 +690,8 @@ class ViewerFrame(wx.Frame):
         er = wx.BoxSizer(wx.HORIZONTAL)
         er.Add(self._label(P, "Selected current [A]"), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.c_cur = self._spin(P, 1.0, -10000, 10000, 3, 1.0, self.on_contact_edit)
-        self.c_cur.SetToolTip("Current of the selected contact(s) in amps:\nsources positive, sinks negative.\n"
-                              "Press Enter or use the arrows to apply it.\nWith Balance on, the other side follows.")
+        self.c_cur.SetToolTip("Current of the selected contact(s) in A: sources +, sinks −.\n"
+                              "Press Enter to apply; with Balance on, the other side follows.")
         er.Add(self.c_cur, 0, wx.RIGHT, 8)
         L.Add(er, 0, wx.ALL, 3)
         self.lock_note = self._label(P, "", color=WARN_Y)
@@ -730,9 +722,8 @@ class ViewerFrame(wx.Frame):
         self.bal_follow = wx.ComboBox(P, choices=balance.FOLLOW_LABELS, style=wx.CB_READONLY)
         self.bal_follow.SetSelection(1)
         _style(self.bal_follow, FIELD)
-        self.bal_follow.SetToolTip("Off: currents stay as typed.\nSinks follow sources: the sinks always add up to the sources.\n"
-                                   "Sources follow sinks: the sources always add up to the sinks.\n"
-                                   "Applied live; locked contacts are never changed.")
+        self.bal_follow.SetToolTip("Off: currents stay as typed.\nSinks follow sources, or sources follow sinks: the totals always match.\n"
+                                   "Applied live; locked contacts are kept.")
         self.bal_follow.Bind(wx.EVT_COMBOBOX, lambda e: self.on_balance_option("balance mode"))
         self.bal_split = wx.ComboBox(P, choices=balance.SPLIT_LABELS, style=wx.CB_READONLY)
         self.bal_split.SetSelection(0)
@@ -818,8 +809,8 @@ class ViewerFrame(wx.Frame):
         self.cb_ghost = wx.CheckBox(P, label="Copper outline"); self.cb_ghost.SetValue(True); _style(self.cb_ghost)
         self.cb_kicad_theme = wx.CheckBox(P, label="KiCad colours"); self.cb_kicad_theme.SetValue(True)
         _style(self.cb_kicad_theme)
-        self.cb_kicad_theme.SetToolTip("Use the active KiCad PCB colour theme (board background, copper colours) for the map.\n"
-                                       "Built-in KiCad themes cannot be read from a file; then the system palette is used.")
+        self.cb_kicad_theme.SetToolTip("Map colours from the active KiCad theme (user themes only).\n"
+                                       "Built-in themes are not files; the system palette is used then.")
         self.cb_kicad_theme.Bind(wx.EVT_CHECKBOX, self.on_kicad_theme_toggle)
         for cb in (self.cb_arrows, self.cb_ghost, self.cb_vias, self.cb_kicad_theme):
             oh.Add(cb, 0, wx.RIGHT, 8)
@@ -902,6 +893,7 @@ class ViewerFrame(wx.Frame):
                          "Every keyboard shortcut of this window"), 1)
         L.Add(hh, 0, wx.EXPAND | wx.ALL, 3)
         L.Add(self._label(P, f"KiCad Current Density v{__version__}", color=MUTED), 0, wx.ALL, 6)
+        L.AddSpacer(14)             # room under the last line, so the scrolled panel never ends on a clipped row
         side.SetSizer(L)
 
         # right: canvas
@@ -958,7 +950,7 @@ class ViewerFrame(wx.Frame):
         "cb_ghost": "Outline all copper of the layer, also where the net is not solved",
         "results": "Totals, |J| metrics, contacts and via currents of the last solve (read-only)",
         "plist": "Pinned probes. Columns: # · Layer · x,y [mm] · voltage drop [mV] · |J| [A/mm²] · power density [W/mm²]",
-        "cb_light": "Export PNGs with a white background and dark text at 300 dpi. Only the background and text change:\nthe scale, palette, map and layer always match what you see.",
+        "cb_light": "White background, dark text, 300 dpi for PNG exports.\nScale, palette, map and layer still match the view.",
     }
     BUTTON_TIPS = {
         "Clear probes": "Remove all pinned probes",
@@ -1040,7 +1032,7 @@ class ViewerFrame(wx.Frame):
         self.stack_info.SetForegroundColour(WARN_R if missing else MUTED)
         self.stack_info.Wrap(max(200, self._left.GetClientSize().width - 24))
         pl = float(self.plating.GetValue())
-        self.plating_lbl.SetLabel(" µm (assumed)" if abs(pl - physics.DEFAULT_PLATING_UM) < 1e-9 else " µm (manual)")
+        self.plating_lbl.SetLabel("µm (assumed)" if abs(pl - physics.DEFAULT_PLATING_UM) < 1e-9 else "µm (manual)")
 
     def on_net_change(self, evt):
         self.result = None
@@ -1252,7 +1244,7 @@ class ViewerFrame(wx.Frame):
             if not self.toolbar.mode:
                 pad = self._hover_pad_at(evt.xdata, evt.ydata)
                 if pad is not None:
-                    self._popup_pad_menu(pad)
+                    self._popup_pad_menu(pad, self._event_pos(evt, self.canvas))
             return
         if evt.button != 1:
             return
@@ -1406,16 +1398,38 @@ class ViewerFrame(wx.Frame):
         for aid, label in items:
             item = menu.Append(wx.ID_ANY, label)
             menu.Bind(wx.EVT_MENU, lambda e, a=aid, ix=list(idx): self._apply_menu_action(ix, a, "contact"), item)
-        self.clist.PopupMenu(menu)
+        self.clist.PopupMenu(menu, self._event_pos(evt, self.clist))
         menu.Destroy()
 
-    def _popup_pad_menu(self, pad):
+    @staticmethod
+    def _event_pos(evt, win):
+        """Where a context menu opens: at the event's own position in ``win`` (never the pointer position wx
+        reads itself, which is wrong when the pointer is not where the click came from, e.g. under Xvfb)."""
+        try:
+            g = getattr(evt, "guiEvent", None)
+            if g is not None and hasattr(g, "GetPosition"):
+                return g.GetPosition()
+            if hasattr(evt, "GetPoint"):
+                return evt.GetPoint()
+            if hasattr(evt, "x") and hasattr(evt, "y"):                  # matplotlib: y counts from the bottom
+                return wx.Point(int(evt.x), int(win.GetClientSize().height - evt.y))
+        except Exception:
+            pass
+        return wx.DefaultPosition
+
+    def _popup_pad_menu(self, pad, pos=wx.DefaultPosition):
         menu = wx.Menu()
         for aid, label in padpick.context_menu_items(pad.label, self.contacts):
             item = menu.Append(wx.ID_ANY, label)
             menu.Bind(wx.EVT_MENU, lambda e, a=aid: self.on_pad_menu(pad, a), item)
-        self.canvas.PopupMenu(menu)
+        self.canvas.PopupMenu(menu, pos)
         menu.Destroy()
+
+    def _set_warning(self, text):
+        """Set the warning text, wrap it to the panel and refit the scroll range."""
+        self.warn_lbl.SetLabel(text)
+        self.warn_lbl.Wrap(max(200, self._side.GetClientSize().width - 24))
+        self._side.Layout(); self._side.FitInside()
 
     # ------------------------------------------------------------------ contacts
     def on_place_mode(self, mode):
@@ -1756,10 +1770,8 @@ class ViewerFrame(wx.Frame):
         self.results.SetValue("\n".join(lines))
         jw = [w for w in res.warnings if w.startswith(("DANGER", "CAUTION"))]
         other = [w for w in res.warnings if w not in jw]
-        self.warn_lbl.SetLabel("\n".join(jw + other))
         self.warn_lbl.SetForegroundColour(WARN_R if any(w.startswith("DANGER") for w in jw) else WARN_Y)
-        self.warn_lbl.Wrap(max(200, self._side.GetClientSize().width - 24))
-        self._side.Layout(); self._side.FitInside()
+        self._set_warning("\n".join(jw + other))
         self.SetStatusText("Done")
         self._refresh_probes()
         self.redraw(keep_view=True)

@@ -40,7 +40,7 @@ def test_uniform_trace_disc_avg_matches_peak_and_trips_caution():
     assert r.totals["j_p99_amm2"] == pytest.approx(jnom, rel=1e-3)
     assert r.totals["j_disc_radius_mm"] == 0.5
     assert physics.J_CAUTION_A_MM2 < jnom < physics.J_DANGER_A_MM2
-    assert any(w.startswith("CAUTION") and "disc-averaged" in w and "h=0.2 mm" in w for w in r.warnings)
+    assert any(w.startswith("CAUTION") and "Disc-avg |J|" in w and "h=0.2 mm" in w for w in r.warnings)
     assert not any(w.startswith("DANGER") for w in r.warnings)
 
 

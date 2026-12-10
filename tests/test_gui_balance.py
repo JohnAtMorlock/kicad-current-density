@@ -261,7 +261,7 @@ def test_old_point_contacts_migrated_in_viewer(frame):
 
 def test_plugin_opens_on_net_and_copper_tab(frame):
     f, _, _ = frame
-    assert f.nb.GetPageText(0) == "Net & copper"
+    assert f.nb.GetPageText(0).replace("&&", "&") == "Net & copper"   # wx 3.3 keeps the escaped &&
     # a fresh frame, after another one was left on the other tab
     import wx
     from kicad_current_density import viewer
