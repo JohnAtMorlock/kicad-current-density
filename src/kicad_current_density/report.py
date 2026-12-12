@@ -8,6 +8,7 @@ import math
 from typing import Dict, List, Optional, Sequence
 
 import numpy as np
+from matplotlib.collections import EllipseCollection
 from dataclasses import dataclass
 
 from . import physics, __version__
@@ -146,8 +147,11 @@ def sync_colorbar(ax, cax):
 
 def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="dark", contacts=(), probes=(),
              ghost=True, arrows=False, vias=True, cax=None, fig=None, fontsize=8, vlim=None, rulers=True,
-             interpolation="nearest"):
-    """Draw one map into `ax` (+ colorbar into cax). Returns the AxesImage."""
+             interpolation="nearest", scene=None):
+    """Draw one map into `ax` (+ colorbar into cax). Returns the AxesImage.
+
+    scene (a dict) lets the interactive viewer redraw in place: the first call stores the rulers and the colour bar
+    in it, later calls on the same (emptied) axes reuse them instead of building them again. Exports pass None."""
     from matplotlib.colors import LogNorm, Normalize
     import matplotlib.patches as mpatches
     T = THEMES[theme]
@@ -180,10 +184,13 @@ def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="da
         ax.quiver(X[ok], Y[ok], (U / M)[ok], (Vv / M)[ok], color=T["fg"], alpha=0.55, scale=55, width=0.0018,
                   zorder=4, angles="xy", scale_units="width")
     if vias:
-        for v in result.vias:
-            if layer in v.layers:
-                ax.add_patch(mpatches.Circle((v.x, v.y), max(v.drill / 2, g.h * 0.6), fill=False, lw=0.5,
-                                             ec=T["fg"], alpha=0.6, zorder=5))
+        vv = [v for v in result.vias if layer in v.layers]
+        if vv:      # one collection instead of one patch per via: same outlines, far cheaper to paint
+            d = np.array([2 * max(v.drill / 2, g.h * 0.6) for v in vv])
+            ax.add_collection(EllipseCollection(d, d, np.zeros(len(vv)), units="xy",
+                                                offsets=np.array([(v.x, v.y) for v in vv]), offset_transform=ax.transData,
+                                                facecolors="none", edgecolors=T["fg"], linewidths=0.5, alpha=0.6,
+                                                zorder=5))
     for c in contacts:
         if layer not in c.layers and c.layers:
             ls = ":"
@@ -216,15 +223,28 @@ def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="da
     if rulers:
         ax.set_xlabel("x [mm]", color=T["fg"], fontsize=fontsize)
         ax.set_ylabel("y [mm]", color=T["fg"], fontsize=fontsize)
-        sx = ax.secondary_xaxis("top", functions=(lambda x: x / 0.0254, lambda m: m * 0.0254))
-        sy = ax.secondary_yaxis("right", functions=(lambda x: x / 0.0254, lambda m: m * 0.0254))
+        if scene is not None and "rulers" in scene:
+            sx, sy = scene["rulers"]
+        else:
+            sx = ax.secondary_xaxis("top", functions=(lambda x: x / 0.0254, lambda m: m * 0.0254))
+            sy = ax.secondary_yaxis("right", functions=(lambda x: x / 0.0254, lambda m: m * 0.0254))
+            if scene is not None:
+                scene["rulers"] = (sx, sy)
         for s_ in (sx, sy):
             s_.tick_params(colors=T["fg"], labelsize=fontsize * 0.75)
         sx.set_xlabel("x [mil]", color=T["fg"], fontsize=fontsize * 0.85)
         sy.set_ylabel("y [mil]", color=T["fg"], fontsize=fontsize * 0.85)
     if cax is not None and fig is not None:
         name, unit = QUANTITIES[q]
-        cb = fig.colorbar(im, cax=cax)
+        if scene is not None and "cb" in scene:
+            cb = scene["cb"]
+            for t_ in list(cax.texts):
+                t_.remove()
+            cb.update_normal(im)
+        else:
+            cb = fig.colorbar(im, cax=cax)
+            if scene is not None:
+                scene["cb"] = cb
         cb.set_label(f"{name} [{unit}]" if unit else name, color=T["fg"], fontsize=fontsize)
         cb.ax.tick_params(colors=T["fg"], labelsize=fontsize * 0.8)
         cb.outline.set_edgecolor(T["grid"])

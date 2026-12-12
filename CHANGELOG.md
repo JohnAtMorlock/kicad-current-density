@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+- **Faster map viewer.** Pad hover is blitted over a cached copy of the map instead of repainting the whole figure.
+  A redraw paints once (the colour bar is aligned before the paint, not after it). Changing layer, scale, palette or an
+  overlay replaces only the plotted artists and keeps the axes, rulers and colour bar; a switch between the net
+  preview, a solved map and the empty view still rebuilds the figure. Mouse-wheel ticks that arrive faster than a paint
+  share one repaint (the view limits still update on every tick). Vias are one collection rather than one patch each.
+- **Tests.** New GUI tests for the single paint, in-place redraws matching a full rebuild pixel for pixel, hover
+  blitting and its fallback, and wheel coalescing.
+
 ## 1.5.0 (2026-12-10)
 - **Right-click menus open at the click.** The pad menu on the map and the contact-list menu open where the user clicked
   (the position comes from the click event), not at a fixed spot.

@@ -9,6 +9,7 @@ import copy
 import math
 import os
 import threading
+import time
 import traceback
 from typing import List, Optional
 
@@ -16,6 +17,7 @@ import numpy as np
 import wx
 import matplotlib
 matplotlib.use("WXAgg")
+from matplotlib.collections import EllipseCollection
 from matplotlib.figure import Figure
 from .wxsvg_compat import ensure_wx_svg
 ensure_wx_svg()          # Matplotlib's wx backend imports wx.svg; stub it if its _nanosvg extension is missing
@@ -45,6 +47,7 @@ INVALID_BG = wx.Colour(120, 30, 30)
 INVALID_FG = wx.Colour(255, 255, 255)
 PLOT_THEME = None            # map colours when a KiCad theme or the light system palette applies
 PALETTE = {}
+ZOOM_PAINT_GAP = 0.03        # s: wheel ticks arriving faster than this share one repaint
 
 
 def apply_system_palette(force_dark=None):
@@ -919,6 +922,12 @@ class ViewerFrame(wx.Frame):
         self._hover_pad = None
         self._hover_artists = []
         self.canvas.mpl_connect("scroll_event", self.on_scroll)
+        self.canvas.mpl_connect("draw_event", self._on_draw_event)
+        self._hover_bg = None            # (saved map pixels without the hover outline, view key)
+        self._scene = None               # axes, colour bar and rulers kept between redraws
+        self._last_paint_end = 0.0
+        self._zoom_timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, lambda e: self.canvas.draw_idle(), self._zoom_timer)
         root.Add(left, 0, wx.EXPAND)
         root.Add(right, 1, wx.EXPAND)
         root.Add(side, 0, wx.EXPAND)
@@ -1121,27 +1130,43 @@ class ViewerFrame(wx.Frame):
         self.redraw()
 
     def redraw(self, keep_view=True):
-        self._hover_artists = []            # fig.clear() below removes them
+        """Repaint the map. When the figure layout is the same as last time (another layer, scale, palette, overlay or
+        contact), the axes, rulers and colour bar are kept and only the data artists are replaced; switching between
+        the net preview, a solved map and the empty view builds the figure again."""
+        self._hover_artists = []            # removed with the other artists below
         self._hover_pad = None
+        self._hover_bg = None
         T = PLOT_THEME or report.THEMES["dark"]
+        layer = self.layer.GetStringSelection()
+        solved = self.result is not None and layer in self.result.layers
+        kind = "solved" if solved else ("preview" if self.preview is not None else "empty")
         old = None
         if keep_view and self.fig.axes and getattr(self, "_view_key", None) == self._cur_view_key():
             a = self.fig.axes[0]
             old = (a.get_xlim(), a.get_ylim())
-        self.fig.clear()
-        self.fig.set_facecolor(T["bg"])
-        ax = self.fig.add_axes([0.06, 0.08, 0.80, 0.86])
-        cax = self.fig.add_axes([0.90, 0.12, 0.018, 0.76])
-        layer = self.layer.GetStringSelection()
-        if self.result is not None and layer in self.result.layers:
+        sc = self._scene
+        if (sc is not None and sc["kind"] == kind and sc["T"] == T and len(self.fig.axes) == 2
+                and self.fig.axes[0] is sc["ax"] and self.fig.axes[1] is sc["cax"]):
+            ax, cax = sc["ax"], sc["cax"]
+            self.fig.set_facecolor(T["bg"])
+            for artists in (ax.images, ax.patches, ax.collections, ax.lines, ax.texts):
+                for art in list(artists):
+                    art.remove()
+        else:
+            self.fig.clear()
+            self.fig.set_facecolor(T["bg"])
+            ax = self.fig.add_axes([0.06, 0.08, 0.80, 0.86])
+            cax = self.fig.add_axes([0.90, 0.12, 0.018, 0.76])
+            sc = self._scene = {"kind": kind, "T": dict(T), "ax": ax, "cax": cax} if kind != "empty" else None
+        if kind == "solved":
             q = self._q()
             vs = self.view_state()
             report.draw_map(ax, self.result, layer, q, vs.log, vs.palette,
                             "dark", self.contacts, [p for p in self.probes if p["layer"] == layer],
                             ghost=vs.ghost, arrows=vs.arrows,
-                            vias=vs.vias, cax=cax, fig=self.fig, fontsize=9)
+                            vias=vs.vias, cax=cax, fig=self.fig, fontsize=9, scene=sc)
             ax.set_title(f"{QUANTITY_LABELS[QUANTITY_KEYS.index(q)]} – {layer}", color=T["fg"], fontsize=11)
-        elif self.preview is not None:
+        elif kind == "preview":
             grid, cov, layers = self.preview
             from matplotlib.colors import ListedColormap
             ax.set_facecolor(T["ax"])
@@ -1152,11 +1177,14 @@ class ViewerFrame(wx.Frame):
             if layer in cov:
                 m = np.where(cov[layer] > 0.3, 1.0, np.nan)
                 ax.imshow(m, extent=grid.extent, cmap=ListedColormap(["#c8783c"]), interpolation="nearest")
-            for v in self.snap.vias:
-                if v.net in self._checked_nets() and layer in v.layers:
-                    ax.add_patch(matplotlib.patches.Circle((v.x, v.y), max(v.drill / 2, 0.1), fill=True,
-                                                           fc=T["bg"], ec=T["fg"], lw=0.4))
-            report.draw_map  # noqa
+            nets = set(self._checked_nets())
+            vv = [v for v in self.snap.vias if v.net in nets and layer in v.layers]
+            if vv:          # one collection for all vias
+                d = np.array([2 * max(v.drill / 2, 0.1) for v in vv])
+                ax.add_collection(EllipseCollection(d, d, np.zeros(len(vv)), units="xy",
+                                                    offsets=np.array([(v.x, v.y) for v in vv]),
+                                                    offset_transform=ax.transData, facecolors=T["bg"],
+                                                    edgecolors=T["fg"], linewidths=0.4))
             self._draw_contacts(ax, layer, T)
             xl, xr, yb, yt = report.copper_view_limits(grid, cov)
             ax.set_xlim(xl, xr); ax.set_ylim(yb, yt)
@@ -1175,10 +1203,9 @@ class ViewerFrame(wx.Frame):
         if old:
             ax.set_xlim(*old[0]); ax.set_ylim(*old[1])
         self._view_key = self._cur_view_key()
-        self.canvas.draw()
         if cax.get_visible():
-            report.sync_colorbar(ax, cax)
-            self.canvas.draw_idle()
+            report.sync_colorbar(ax, cax)       # before the one paint, so the colour bar needs no second one
+        self.canvas.draw()
 
     def _cur_view_key(self):
         return (tuple(self._checked_nets()), self.result is not None)
@@ -1210,7 +1237,14 @@ class ViewerFrame(wx.Frame):
         cx, cy = evt.xdata, evt.ydata
         ax.set_xlim(cx + (x0 - cx) * k, cx + (x1 - cx) * k)
         ax.set_ylim(cy + (y0 - cy) * k, cy + (y1 - cy) * k)
-        self.canvas.draw_idle()
+        # The view limits are already updated; ticks that arrive faster than a paint share one repaint.
+        if self._zoom_timer.IsRunning():
+            return
+        wait = ZOOM_PAINT_GAP - (time.perf_counter() - self._last_paint_end)
+        if wait <= 0:
+            self.canvas.draw_idle()
+        else:
+            self._zoom_timer.StartOnce(int(wait * 1000) + 1)
 
     def on_motion(self, evt):
         if evt.inaxes is None or not self.fig.axes or evt.inaxes is not self.fig.axes[0]:
@@ -1316,6 +1350,37 @@ class ViewerFrame(wx.Frame):
         self._hover_pad = None
         return had
 
+    @staticmethod
+    def _bg_key(ax):
+        return (id(ax), ax.get_xlim(), ax.get_ylim(), tuple(round(v, 1) for v in ax.bbox.bounds))
+
+    def _on_draw_event(self, evt):
+        """After every full paint: keep the map pixels (the hover outline is animated, so it is not in them) and put
+        the outline on top, so that moving over pads only has to restore and blit that region."""
+        self._last_paint_end = time.perf_counter()
+        if not self.fig.axes:
+            self._hover_bg = None
+            return
+        ax = self.fig.axes[0]
+        self._hover_bg = (self.canvas.copy_from_bbox(ax.bbox), self._bg_key(ax))
+        for a in self._hover_artists:
+            ax.draw_artist(a)
+
+    def _show_hover(self):
+        """Blit the hover outline over the cached map; a full repaint only when the cache is missing or out of date
+        (before the first paint, or after a zoom, pan, resize or redraw that has not been painted yet)."""
+        if not self.fig.axes:
+            return
+        ax = self.fig.axes[0]
+        bg = self._hover_bg
+        if bg is None or bg[1] != self._bg_key(ax):
+            self.canvas.draw_idle()
+            return
+        self.canvas.restore_region(bg[0])
+        for a in self._hover_artists:
+            ax.draw_artist(a)
+        self.canvas.blit(ax.bbox)
+
     def _draw_hover(self, pad):
         import matplotlib.patches as mp
         layer = self.layer.GetStringSelection()
@@ -1324,8 +1389,8 @@ class ViewerFrame(wx.Frame):
         for poly in polys:
             pts = np.asarray(poly[0], float)
             # yellow dashed outline over a dark halo: visible on copper, on the background and on the contact colours
-            halo = mp.Polygon(pts, closed=True, fill=False, ec="#101010", lw=5.0, zorder=9)
-            a = mp.Polygon(pts, closed=True, fill=False, ec="#ffe14d", lw=2.4, ls=(0, (4, 2)), zorder=10)
+            halo = mp.Polygon(pts, closed=True, fill=False, ec="#101010", lw=5.0, zorder=9, animated=True)
+            a = mp.Polygon(pts, closed=True, fill=False, ec="#ffe14d", lw=2.4, ls=(0, (4, 2)), zorder=10, animated=True)
             ax.add_patch(halo)
             ax.add_patch(a)
             self._hover_artists += [halo, a]
@@ -1334,7 +1399,7 @@ class ViewerFrame(wx.Frame):
     def on_hover(self, evt):
         if not self.fig.axes or evt.inaxes is not self.fig.axes[0] or self.toolbar.mode:
             if self._clear_hover():
-                self.canvas.draw_idle()
+                self._show_hover()
             return
         pad = self._hover_pad_at(evt.xdata, evt.ydata)
         label = pad.label if pad is not None else None
@@ -1343,7 +1408,7 @@ class ViewerFrame(wx.Frame):
         self._clear_hover()
         if pad is not None:
             self._draw_hover(pad)
-        self.canvas.draw_idle()
+        self._show_hover()
 
     def _apply_menu_action(self, idx, action, label):
         """Shared by the map's pad menu and the contact list's menu: one undo step, then the live Balance."""
@@ -2095,6 +2160,7 @@ class ViewerFrame(wx.Frame):
         self.oz.SetValue(round(physics.um_to_oz(self.um.GetValue()), 3))
 
     def on_close(self, evt):
+        self._zoom_timer.Stop()
         self.Destroy()
 
 
