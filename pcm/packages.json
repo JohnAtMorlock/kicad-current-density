@@ -28,7 +28,7 @@
       ],
       "versions": [
         {
-          "version": "1.5.0",
+          "version": "1.5.1",
           "status": "testing",
           "kicad_version": "9.0",
           "runtime": "swig",
@@ -38,10 +38,10 @@
             "macos"
           ],
           "kicad_version_max": "10.99",
-          "download_url": "https://github.com/JohnAtMorlock/kicad-current-density/releases/download/v1.5.0/kicad-current-density-pcm-1.5.0.zip",
-          "download_sha256": "c2c3697cd28836d206ef846631f0c9b9ce2986caa58cc288d1b5180d33567da1",
-          "download_size": 128209,
-          "install_size": 336233
+          "download_url": "https://github.com/JohnAtMorlock/kicad-current-density/releases/download/v1.5.1/kicad-current-density-pcm-1.5.1.zip",
+          "download_sha256": "ff2cc1af060cc24fdf15b0b51c77da71c7c30c5aa643ef59e334ae8bd534c680",
+          "download_size": 129901,
+          "install_size": 341027
         }
       ]
     }
