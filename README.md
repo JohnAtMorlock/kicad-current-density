@@ -6,9 +6,9 @@ KiCad Current Density reads your board the way the fab will build it, including 
 barrel and blind via. It solves Kirchhoff's laws for DC on a fine grid and paints the answer back onto the copper.
 Pick two pads, set the current, press Solve, and the hot neck, the starved via or the plane slot shows up in red.
 
-![Current-density map of a Hilbert-curve copper trace: the trace glows red and orange at the inside corners of each bend and stays green along the straight runs, with the 1 A source at pad HA.1 and the −1 A sink at pad HB.1, and a colour bar from 0 to 117 A/mm²](docs/figures/hilbert_j_hero_light.png)
+![Current-density map of a circular spiral copper trace whose width narrows and widens periodically: the narrow necks glow red to orange where the current crowds and line up from turn to turn into six radial spokes, while the wider parts stay blue, with the 1 A source at pad SRC.1 on the outer end and the −1 A sink at pad SNK.1 in the centre, and a colour bar from 0 to 115 A/mm²](docs/figures/spiral_j_hero_light.png)
 
-*|J| current density on a Hilbert-curve test board (F.Cu, 1 A from `HA.1` to `HB.1`, 0.05 mm grid), exported by KiCad Current Density 1.5.1. Current crowds at the inside of every bend.*
+*|J| current density on a circular spiral trace whose width narrows and widens periodically (F.Cu, 1 A from `SRC.1` on the outer end to `SNK.1` in the centre, 0.05 mm grid), exported by KiCad Current Density 1.5.1. Current crowds in the narrow necks, which line up from turn to turn into spokes.*
 
 Version 1.5.1 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
@@ -377,6 +377,10 @@ Sample figures (light print style, 300 dpi):
 ![Current density on F.Cu of the battery power path example at 50 A: blue over most of the stitched pours and yellow to red at the 8 mm neck between the slots](docs/figures/ex4_j_F_Cu.png)
 
 *ex4_battery_power_path, F.Cu, 50 A: the current crowds at the 8 mm neck left by the slots.*
+
+![Current-density map of a Hilbert-curve copper trace: the trace glows red and orange at the inside corners of each bend and stays green along the straight runs, with the 1 A source at pad HA.1 and the −1 A sink at pad HB.1, and a colour bar from 0 to 117 A/mm²](docs/figures/hilbert_j_hero_light.png)
+
+*|J| current density on a Hilbert-curve test board (F.Cu, 1 A from `HA.1` to `HB.1`, 0.05 mm grid), exported by KiCad Current Density 1.5.1. Current crowds at the inside of every bend.*
 
 ## Limitations
 - **DC only:** no skin or proximity effect and no inductance. Uniform temperature, with no electro-thermal coupling (no
