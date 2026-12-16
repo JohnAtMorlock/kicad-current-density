@@ -6,9 +6,9 @@ KiCad Current Density reads your board the way the fab will build it, including 
 barrel and blind via. It solves Kirchhoff's laws for DC on a fine grid and paints the answer back onto the copper.
 Pick two pads, set the current, press Solve, and the hot neck, the starved via or the plane slot shows up in red.
 
-![viewer](docs/screenshots/viewer_testboard_via25_kicad10.png)
+![Current-density map of a Hilbert-curve copper trace: the trace glows red and orange at the inside corners of each bend and stays green along the straight runs, with the 1 A source at pad HA.1 and the −1 A sink at pad HB.1, a colour bar from 0 to 117 A/mm² and a results footer](docs/figures/hilbert_j_hero_light.png)
 
-*The plugin window inside KiCad 10.0.8, solving the 5×5-via test on `examples/kcd_test_board`.*
+*|J| current density on a Hilbert-curve test board (F.Cu, 1 A from `HA.1` to `HB.1`, 0.05 mm grid), exported by KiCad Current Density 1.5.1. Current crowds at the inside of every bend.*
 
 Version 1.5.1 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
@@ -35,9 +35,9 @@ UI design notes and an audit of the window: [docs/ui_study.md](docs/ui_study.md)
   linear/log scale, colour bar always shown, hover readout in mm and mil, pinned probes, flow arrows, built-in help and
   documentation panel.
 - **Exports:** PNG (with rulers, scale bar and metadata), PDF maps, grid CSV, data report, probe report, and a single
-  self-contained **HTML report** (see below). Plot exports match the viewer (see *Exports follow the view*).
+  self-contained **HTML report** (see [HTML report](#html-report)). Plot exports match the viewer (see *Exports follow the view*).
 - **Temperature-rise estimate (IPC-2152 curve fit):** per-trace ΔT at the narrowest section and the maximum current for a
-  chosen ΔT. A chart-based estimate, not a thermal simulation (see below).
+  chosen ΔT. A chart-based estimate, not a thermal simulation (see [Temperature-rise estimate](#temperature-rise-estimate-ipc-2152-curve-fit)).
 - **Overlay in KiCad:** isolines with mV labels, outlines of |J| ≥ 15 A/mm² and via-current labels on `User.9`
   (group `KCD_overlay`, removable with one click).
 - **Command line:** `python -m kicad_current_density solve board.kicad_pcb --net +5V -c J1=+5 -c U3.4=-5 --cell 0.1 --out results/`
@@ -51,7 +51,7 @@ UI design notes and an audit of the window: [docs/ui_study.md](docs/ui_study.md)
    *Apply Pending Changes*.
 3. Restart the PCB editor. The plugin is under *Tools → External Plugins → Current Density / IR Drop*.
 
-![PCM](docs/screenshots/pcm_install_completed_kicad10.png)
+![KiCad 10 Plugin and Content Manager showing KiCad Current Density installed from the custom repository, with its description and an Uninstall button](docs/screenshots/pcm_install_completed_kicad10.png)
 
 Tested on KiCad 10.0.8 (Linux AppImage); see [docs/PCM_TEST.md](docs/PCM_TEST.md). The package is also attached to the
 [GitHub release](https://github.com/JohnAtMorlock/kicad-current-density/releases/tag/v1.5.1).
@@ -124,7 +124,7 @@ Package metadata is validated against the official PCM schema (`packaging/`); `p
    - tick the net(s); pours are listed first
    - check the copper, temperature, plating and grid settings
    - add contacts with *Add source (+)* / *Add sink (−)*, then click a footprint pad on the map, or right-click a
-     pad and choose *Add as source* / *Add as sink* (see below)
+     pad and choose *Add as source* / *Add as sink* (see **Pads as sources or sinks**)
    - select a contact and set *Selected current [A]*, choose how to *Balance*, then **Solve**
 5. Choose the map, layer, palette and scale. Hover to read values, and click to pin probes.
 6. Export PNG, CSV or reports, or use *Overlay on board* (*Remove overlay* undoes it).
@@ -161,7 +161,10 @@ Ctrl/Shift+click selects several contacts in the list. The layer and mode of the
 **Tooltips.** Every button, field, dropdown, checkbox and list has a hover tip, with the keyboard shortcut where there is
 one (for example *Solve (Enter / F5)*); the list's tip also explains its columns.
 
-![](docs/screenshots/v133_light.png) ![](docs/screenshots/v133_dark.png) ![](docs/screenshots/v133_tooltip.png)
+| | | |
+|---|---|---|
+| ![The Sources & sinks tab in the light theme: Add source, Add sink and Add pads from list buttons, the contact list with V25A.1 at +4 A and V25B.1 at −4 A, the Selected current field, the Balance row reading balanced, undo, redo and setup buttons, and Solve](docs/screenshots/sources_panel_light_v151.png) | ![The same Sources & sinks tab in the dark theme](docs/screenshots/sources_panel_dark_v151.png) | ![The Sources & sinks tab with the tooltip of the Selected current field open: current of the selected contacts in A, sources positive and sinks negative, press Enter to apply](docs/screenshots/sources_panel_tooltip_v151.png) |
+| Light theme | Dark theme | Tooltip of *Selected current* |
 
 **Power dissipation.** The map list has *Power density [W/mm²]* (next to the existing W/cm² entry). *Power report*
 shows a per-layer and total I²R table (copper thickness, mW, share), the via / plated-barrel dissipation, and a check
@@ -194,7 +197,7 @@ Command line (no GUI): `python -m kicad_current_density solve board.kicad_pcb --
 ## Settings
 | Setting | Default | Notes |
 |---|---|---|
-| Copper thickness | per layer from the stackup; manual 35 µm = 1 oz only where the stackup has none | oz ↔ µm at 35 µm/oz (editable); "use stackup" toggle; see below |
+| Copper thickness | per layer from the stackup; manual 35 µm = 1 oz only where the stackup has none | oz ↔ µm at 35 µm/oz (editable); "use stackup" toggle; see [Copper thickness and via data](#copper-thickness-and-via-data-where-each-number-comes-from) |
 | Temperature | 25 °C | −50…100 °C; σ(T) = σ0/(1+0.00393(T−20)), σ0 = 5.8×10⁷ S/m |
 | Via plating | 25 µm, shown as *assumed* | barrel wall thickness (KiCad stores none); `filled` vias use a solid barrel |
 | Grid cell | Auto (≈3 M cells budget) | 0.05–0.5 mm; halve it to check convergence |
@@ -260,7 +263,7 @@ and solver):
   - peak |J| leaves out cells at or next to ideal contacts, where the contact edge is singular
 - A full report lists everything, including hotspots.
 
-## Validation (`pytest tests/`: 97 pass, 2 need optional packages)
+## Validation (`pytest tests/`: 186 tests; 183 pass on KiCad 10.0.8 with the GUI and pcbnew tests enabled, 2 skip without the optional scikit-fem package and network access, 1 via-type test needs the KiCad 9 pcbnew API)
 | Check | Result |
 |---|---|
 | 1 mm × 30 mm trace vs ρL/(wt) (13.060 mΩ) | +0.97 % @0.25 mm, +0.39 % @0.1, +0.19 % @0.05, +0.10 % @0.025 (first order); +8.8 % @0.4 mm (trace only 2.5 cells wide) |
@@ -280,7 +283,7 @@ A 100 × 100 mm, 4-layer board scripted with pcbnew (`scripts/make_testboard.py`
 as written to the file and printed on the board: **F.Cu 35 µm (1 oz), In1 17.5 µm (0.5 oz), In2 17.5 µm (0.5 oz),
 B.Cu 35 µm (1 oz)**, FR4 0.2 / 1.095 / 0.2 mm, 1.6 mm. Every test is its own net with a source pad and a sink pad:
 
-![layout](docs/figures/kcd_test_board_layout_front.png)
+![Front layout of the reference test board: straight traces S0.25 to S5, NECK, CORNER, STEP, the 10 mm wide ZONE10 pour, and the via tests VIA1, VIA4, VIA25 and VIA4B, each labelled with its width and test current](docs/figures/kcd_test_board_layout_front.png)
 
 - **S0.25 … S5:** F.Cu traces 0.25, 0.5, 1, 2 and 5 mm wide, 40 mm pad-centre to pad-centre (38 mm edge to edge).
   The currents (1, 2, 4, 8, 20 A) are 4 A per mm of width, so every trace has the same J and ΔV.
@@ -358,8 +361,10 @@ Sample figures (light print style, 300 dpi):
 
 | | |
 |---|---|
-| ![](docs/figures/tb_via25_j_zoom.png) | ![](docs/figures/tb_via1_j_zoom.png) |
-| ![](docs/figures/tb_neck_j_zoom.png) | ![](docs/figures/tb_zone10_drop.png) |
+| ![Current density around the 5 by 5 via array of VIA25: the vias on the entry edge run hotter than the vias behind them](docs/figures/tb_via25_j_zoom.png) | ![Current density around the single via of VIA1: current funnels from the 5 mm trace into the via pad](docs/figures/tb_via1_j_zoom.png) |
+| VIA25: current sharing across the 5×5 via array | VIA1: funnelling into one via |
+| ![Current density of the NECK test: hot spots at the re-entrant corners where the 2 mm trace narrows to 0.5 mm](docs/figures/tb_neck_j_zoom.png) | ![Voltage drop along the 10 mm wide ZONE10 pour, falling steadily from the +20 A source pad to the −20 A sink pad](docs/figures/tb_zone10_drop.png) |
+| NECK: crowding at the re-entrant corners | ZONE10: voltage drop along the pour |
 
 ## Example boards (own designs, `examples/`)
 - **ex1:** straight trace (analytic check).
@@ -371,7 +376,9 @@ Sample figures (light print style, 300 dpi):
   **50 A: ΔV 9.41 mV, 188 µΩ, 470 mW (1.7 mW in vias), peak 32.6 A/mm²** at the slot corners (0.2 mm grid; 0.1 mm gives
   8.96 mV, 179 µΩ). DRC clean. Own design, no third-party board; the bus-bar / shunt itself is not modelled.
 
-![](docs/figures/ex4_j_F_Cu.png)
+![Current density on F.Cu of the battery power path example at 50 A: blue over most of the stitched pours and yellow to red at the 8 mm neck between the slots](docs/figures/ex4_j_F_Cu.png)
+
+*ex4_battery_power_path, F.Cu, 50 A: the current crowds at the 8 mm neck left by the slots.*
 
 ## Limitations
 - **DC only:** no skin or proximity effect and no inductance. Uniform temperature, with no electro-thermal coupling (no
@@ -391,10 +398,10 @@ Sample figures (light print style, 300 dpi):
 ## Screenshots
 | | |
 |---|---|
-| ![](docs/screenshots/plugin_menu_kicad10.png) | ![](docs/screenshots/overlay_ex3_kicad10.png) |
-| *Tools → External Plugins (KiCad 10.0.8)* | *Overlay on the board: isolines, |J| outlines (KiCad 10.0.8)* |
-| ![](docs/screenshots/kicad10_smoke_solve_via25.png) | ![](docs/screenshots/kicad10_smoke_ipc_report.png) |
-| *VIA25 solved inside KiCad 10.0.8 (drop-in, fresh profile)* | *IPC-2152 estimate and export buttons (KiCad 10.0.8)* |
+| ![The Tools menu of the KiCad 10.0.8 PCB editor with External Plugins expanded to show Current Density / IR Drop](docs/screenshots/plugin_menu_kicad10.png) | ![The ex3 board in the KiCad 10.0.8 PCB editor with the plugin overlay: voltage isolines with mV labels and outlines where the current density is high](docs/screenshots/overlay_ex3_kicad10.png) |
+| *Tools → External Plugins (KiCad 10.0.8)* | *Overlay on the board: isolines, \|J\| outlines (KiCad 10.0.8)* |
+| ![The KiCad Current Density 1.5.1 viewer showing the solved current density of the Hilbert-curve trace, with the Net & copper tab on the left and Display, Results, Probes and Export on the right](docs/screenshots/viewer_hilbert_v151.png) | ![The Temperature rise (IPC-2152 chart estimate) dialog listing each trace segment with its width, current, temperature rise and current at 10 degrees rise](docs/screenshots/ipc2152_dialog_v151.png) |
+| *The 1.5.1 viewer after solving the Hilbert-curve trace* | *Temp. rise (IPC-2152): the chart-estimate dialog (1.5.1)* |
 
 ## Temperature-rise estimate (IPC-2152 curve fit)
 *Temp. rise (IPC-2152)* gives a **chart-based estimate, not a thermal simulation**. IPC-2152 itself only publishes charts;
