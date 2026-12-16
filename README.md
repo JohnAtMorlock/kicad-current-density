@@ -6,7 +6,7 @@ KiCad Current Density reads your board the way the fab will build it, including 
 barrel and blind via. It solves Kirchhoff's laws for DC on a fine grid and paints the answer back onto the copper.
 Pick two pads, set the current, press Solve, and the hot neck, the starved via or the plane slot shows up in red.
 
-![Current-density map of a Hilbert-curve copper trace: the trace glows red and orange at the inside corners of each bend and stays green along the straight runs, with the 1 A source at pad HA.1 and the −1 A sink at pad HB.1, a colour bar from 0 to 117 A/mm² and a results footer](docs/figures/hilbert_j_hero_light.png)
+![Current-density map of a Hilbert-curve copper trace: the trace glows red and orange at the inside corners of each bend and stays green along the straight runs, with the 1 A source at pad HA.1 and the −1 A sink at pad HB.1, and a colour bar from 0 to 117 A/mm²](docs/figures/hilbert_j_hero_light.png)
 
 *|J| current density on a Hilbert-curve test board (F.Cu, 1 A from `HA.1` to `HB.1`, 0.05 mm grid), exported by KiCad Current Density 1.5.1. Current crowds at the inside of every bend.*
 
