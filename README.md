@@ -12,8 +12,6 @@ Pick two pads, set the current, press Solve, and the hot neck, the starved via o
 
 Version 1.5.1 · License: MIT · KiCad 9.0 – 10.x (SWIG plugin, tested in 9.0.2 and 10.0.8) · IPC-API entry for KiCad 11 (built, **not yet run in KiCad**)
 
-UI design notes and an audit of the window: [docs/ui_study.md](docs/ui_study.md).
-
 ## Features
 - **Copper as built:** track widths and arcs, the *filled* zone polygons (thermal reliefs, clearances, islands), pads,
   graphic copper, through / blind / buried / micro vias and plated holes.
