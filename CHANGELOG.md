@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1 (2026-12-15)
 - **Faster map viewer.** Pad hover is blitted over a cached copy of the map instead of repainting the whole figure.
   A redraw paints once (the colour bar is aligned before the paint, not after it). Changing layer, scale, palette or an
   overlay replaces only the plotted artists and keeps the axes, rulers and colour bar; a switch between the net
