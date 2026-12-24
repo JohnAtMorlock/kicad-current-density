@@ -87,6 +87,8 @@ def main(argv=None):
     os.makedirs(out, exist_ok=True)
     txt = report.write_report(res, os.path.join(out, base + "_report"), contacts, base)
     print(txt)
+    if res.vias:
+        report.write_via_csv(res, os.path.join(out, base + "_vias.csv"))
     for q in a.quantities.split(","):
         for ln in res.layers:
             if q == "j" and not (res.j_amm2[ln] > 0).any():

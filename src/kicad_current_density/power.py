@@ -47,6 +47,12 @@ def power_table(result) -> Dict:
     }
 
 
+VIA_BARREL_NOTE = ("fill = filled (solid copper, area π/4·drill²) or plated (barrel annulus π·t·(drill − t)); "
+                   "A = barrel copper cross-section [mm²]; J = barrel current density I/A [A/mm²]; "
+                   "ΔT = estimated barrel rise above ambient [°C], equivalent 1 oz external-trace IPC-2152 "
+                   "(Brooks & Adam) chart estimate, not a thermal simulation")
+
+
 def via_rows(result, limit: int = 0) -> List[Dict]:
     """Per via / plated barrel: current, barrel resistance and dissipation, largest dissipation first."""
     out = []
@@ -55,7 +61,11 @@ def via_rows(result, limit: int = 0) -> List[Dict]:
             continue
         out.append({"x": v.x, "y": v.y, "kind": v.kind, "ref": v.ref, "drill_mm": v.drill,
                     "layers": f"{v.layers[0]}–{v.layers[-1]}" if v.layers else "",
-                    "current_a": v.current, "r_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3})
+                    "current_a": v.current, "r_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3,
+                    "filled": bool(getattr(v, "filled", False)),
+                    "barrel_area_mm2": float(getattr(v, "barrel_area_mm2", 0.0)),
+                    "j_barrel_amm2": float(getattr(v, "j_barrel_amm2", 0.0)),
+                    "dt_c": float(getattr(v, "dt_c", 0.0))})
     return out[:limit] if limit else out
 
 
@@ -76,8 +86,12 @@ def power_report_text(result, max_vias: int = 25) -> str:
     if vr:
         L.append("")
         L.append(f"Per via / barrel dissipation (top {len(vr)} by power):")
-        L.append(f"  {'x,y mm':<16}{'kind':<8}{'ref':<9}{'layers':<16}{'I A':>8}{'R mΩ':>9}{'P mW':>10}")
+        L.append(f"  {'x,y mm':<16}{'kind':<8}{'ref':<9}{'layers':<16}{'I A':>8}{'R mΩ':>9}{'P mW':>10}"
+                 f"{'fill':>8}{'A mm²':>10}{'J A/mm²':>10}{'ΔT °C':>8}")
         for v in vr:
             L.append(f"  {v['x']:7.2f},{v['y']:<8.2f}{v['kind']:<8}{v['ref']:<9}{v['layers']:<16}"
-                     f"{v['current_a']:>8.3g}{v['r_mohm']:>9.3g}{v['power_mw']:>10.3g}")
+                     f"{v['current_a']:>8.3g}{v['r_mohm']:>9.3g}{v['power_mw']:>10.3g}"
+                     f"{('filled' if v['filled'] else 'plated'):>8}{v['barrel_area_mm2']:>10.3g}"
+                     f"{v['j_barrel_amm2']:>10.3g}{v['dt_c']:>8.3g}")
+        L.append("  " + VIA_BARREL_NOTE)
     return "\n".join(L)

@@ -876,7 +876,8 @@ class ViewerFrame(wx.Frame):
         eg.Add(self._btn(P, "Grid CSV…", self.on_export_csv), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Probe report…", self.on_export_probes), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Temp. rise (IPC-&2152)", self.on_ipc,
-                         "Chart-based IPC-2152 estimate per trace segment (not a thermal simulation)"), 0, wx.EXPAND)
+                         "Chart-based IPC-2152 estimate per trace segment (not a thermal simulation).\n"
+                         "Internal layers: Brooks & Adam no-plane baseline; warns above 100 °C"), 0, wx.EXPAND)
         eg.Add(self._btn(P, "Po&wer report", self.on_power_report,
                          "Per-layer and total I²R table, check against I·ΔV, per-via / barrel dissipation"), 0, wx.EXPAND)
         if self.hooks is not None:
@@ -957,7 +958,8 @@ class ViewerFrame(wx.Frame):
         "cb_arrows": "Draw arrows showing the direction and size of the current flow",
         "cb_vias": "Mark the vias on the map",
         "cb_ghost": "Outline all copper of the layer, also where the net is not solved",
-        "results": "Totals, |J| metrics, contacts and via currents of the last solve (read-only)",
+        "results": "Totals, |J| metrics, contacts and via currents of the last solve (read-only).\n"
+                   "Vias: I [A], barrel J [A/mm²], estimated barrel ΔT [°C] above ambient",
         "plist": "Pinned probes. Columns: # · Layer · x,y [mm] · voltage drop [mV] · |J| [A/mm²] · power density [W/mm²]",
         "cb_light": "White background, dark text, 300 dpi for PNG exports.\nScale, palette, map and layer still match the view.",
     }
@@ -1831,7 +1833,10 @@ class ViewerFrame(wx.Frame):
                  f"Peak K          {t['k_peak_amm']:.4g} A/mm",
                  "Contacts:"] + [f"  {c.name:<16}{c.current:+8.3g} A {c.voltage * 1e3:9.4g} mV" for c in res.contacts]
         if res.vias:
-            lines += ["Top vias:"] + [f"  {v.ref or v.kind:<8}({v.x:.1f},{v.y:.1f}) {v.current:.3g} A" for v in res.vias[:5]]
+            lines += ["Top vias:  (I [A] · barrel J [A/mm²] · est. ΔT [°C])"] + [
+                f"  {v.ref or v.kind:<8}({v.x:.1f},{v.y:.1f}) {v.current:.3g} A  "
+                f"J {getattr(v, 'j_barrel_amm2', 0.0):.3g} A/mm²  ΔT {getattr(v, 'dt_c', 0.0):.3g} °C"
+                + ("  filled" if getattr(v, "filled", False) else "") for v in res.vias[:5]]
         self.results.SetValue("\n".join(lines))
         jw = [w for w in res.warnings if w.startswith(("DANGER", "CAUTION"))]
         other = [w for w in res.warnings if w not in jw]
@@ -1890,7 +1895,10 @@ class ViewerFrame(wx.Frame):
         if self._need_result():
             path = self._ask("Export grid CSV", self._base() + "_grid.csv", "CSV (*.csv)|*.csv")
             if path:
-                report.write_grid_csv(self.result, path); self.SetStatusText(f"Saved {path}")
+                report.write_grid_csv(self.result, path)
+                via_path = os.path.splitext(path)[0] + "_vias.csv"
+                report.write_via_csv(self.result, via_path)
+                self.SetStatusText(f"Saved {path} and {os.path.basename(via_path)}")
 
     def on_export_report(self, evt):
         if self._need_result():

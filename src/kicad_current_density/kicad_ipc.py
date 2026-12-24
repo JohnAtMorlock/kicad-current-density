@@ -72,6 +72,39 @@ def copper_stack(board):
     return out, z
 
 
+def via_filled(item, board=None) -> bool:
+    """True when the IPC API marks the via (or plated pad hole) barrel as filled.
+
+    kicad-python exposes the drill filling as padstack.drill.filled (ViaDrillFillingMode):
+    VDFM_FILLED (1), VDFM_UNFILLED (2), VDFM_FROM_DESIGN_RULES (3) or VDFM_UNKNOWN (0).  FROM_DESIGN_RULES follows
+    the board default; the IPC API does not expose that default, so the saved .kicad_pcb next to the board is read
+    when its path is known, otherwise such a via is reported unfilled.  Tenting, plugging, covering and capping do
+    not fill the barrel and are ignored.  Older API versions without the field: False.
+    """
+    try:
+        mode = item.padstack.drill.filled
+    except Exception:
+        return False
+    try:
+        mode = int(mode)
+    except (TypeError, ValueError):
+        return bool(mode) if isinstance(mode, bool) else False
+    if mode == 1:
+        return True
+    if mode == 3 and board is not None:
+        try:
+            path = board.document.project.path
+            name = board.name if hasattr(board, "name") else ""
+        except Exception:
+            return False
+        from .stackup import read_via_fill_default
+        for cand in ([os.path.join(path, name)] if path and name else []) + ([path] if path and path.endswith(".kicad_pcb") else []):
+            d = read_via_fill_default(cand)
+            if d is not None:
+                return d
+    return False
+
+
 def snapshot(board, nets: Optional[Sequence[str]] = None) -> BoardSnapshot:
     keep = set(nets) if nets else None
     stack, bt = copper_stack(board)
@@ -114,7 +147,7 @@ def snapshot(board, nets: Optional[Sequence[str]] = None) -> BoardSnapshot:
             kind = "buried"
         x, y = v.position.x * NM, v.position.y * NM
         dia = v.diameter * NM
-        snap.vias.append(Via(x, y, v.drill_diameter * NM, dia, span, net, kind))
+        snap.vias.append(Via(x, y, v.drill_diameter * NM, dia, span, net, kind, filled=via_filled(v, board)))
         for nm in span:
             snap.shapes.append(Shape(nm, net, [[circle_ring(x, y, dia / 2, 24)]], "via"))
     for z in board.get_zones():
@@ -157,7 +190,8 @@ def snapshot(board, nets: Optional[Sequence[str]] = None) -> BoardSnapshot:
                 pass
             pl_sorted = [nm for _, nm, *_ in stack if nm in polys]
             if drill > 0 and len(pl_sorted) >= 2:
-                snap.vias.append(Via(x, y, drill, drill, pl_sorted, net, "pth", f"{ref}.{p.number}"))
+                snap.vias.append(Via(x, y, drill, drill, pl_sorted, net, "pth", f"{ref}.{p.number}",
+                                    filled=via_filled(p, board)))
             snap.pads.append(Pad(ref, p.number, net, x, y, pl_sorted, polys, drill))
     snap.nets = sorted(netnames)
     snap.meta["adapter"] = "ipc"

@@ -20,4 +20,11 @@ def load(path: str, nets: Optional[Sequence[str]] = None, refill: bool = False):
     if refill:
         filler = pcbnew.ZONE_FILLER(board)
         filler.Fill(board.Zones())
-    return kicad_swig.snapshot(board, nets), board
+    snap = kicad_swig.snapshot(board, nets)
+    # cross-check via / plated-hole filling against the saved s-expression: covers KiCad builds whose SWIG
+    # bindings lack the filling API, and keeps the file, SWIG and IPC adapters in agreement
+    from .stackup import apply_via_fills
+    n = apply_via_fills(snap, path)
+    if n >= 0:
+        snap.meta["via_fill_source"] = "board (SWIG) + saved .kicad_pcb s-expression"
+    return snap, board

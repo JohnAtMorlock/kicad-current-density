@@ -50,6 +50,10 @@ RANGE_BOARD_MM = (1.0, 2.4)
 
 LABEL = ("Chart-based estimate (IPC-2152 curve fit), not a thermal simulation: single straight trace in still air, "
          "no plane, ambient-referenced.")
+NO_PLANE_NOTE = ("Internal-layer ΔT is the Brooks & Adam no-plane baseline: the IPC-2152 internal-trace curves for a "
+                 "trace without adjacent copper planes. It is conservative when a plane lies near the trace.")
+DEFAULT_AMBIENT_C = 25.0
+TEMP_CEILING_C = 100.0
 
 
 def coefficients(internal: bool, thickness_mil: float) -> Tuple[float, float, float, float]:
@@ -101,6 +105,21 @@ class Estimate:
     imax_a: float           # current of this segment at which ΔT = target
     scale_to_target: float  # factor on the whole solved current distribution that reaches the target here
     flags: List[str]
+    ambient_c: float = DEFAULT_AMBIENT_C   # ambient used for the absolute-temperature ceiling check [°C]
+
+    @property
+    def temp_c(self) -> float:
+        """Estimated trace temperature: ambient + ΔT [°C]."""
+        return self.ambient_c + self.dt_c
+
+    @property
+    def over_ceiling(self) -> bool:
+        """True when ambient + ΔT > 100 °C."""
+        return self.temp_c > TEMP_CEILING_C
+
+    @property
+    def baseline(self) -> str:
+        return "Brooks & Adam no-plane baseline" if self.internal else "external (still air)"
 
     @property
     def width_mil(self):
@@ -138,14 +157,29 @@ def segment_current(result, t) -> float:
     return float(statistics.median(vals))
 
 
+def ceiling_warning(ests: Sequence[Estimate], ambient_c: Optional[float] = None) -> str:
+    """Warning text when any segment's ambient + ΔT exceeds 100 °C, else ''."""
+    hot = [e for e in ests if (e.ambient_c if ambient_c is None else ambient_c) + e.dt_c > TEMP_CEILING_C]
+    if not hot:
+        return ""
+    w = max(hot, key=lambda e: e.dt_c)
+    amb = w.ambient_c if ambient_c is None else ambient_c
+    return (f"WARNING: Temperature ceiling exceeded: {w.layer} segment ({w.x1:.1f},{w.y1:.1f}) -> ({w.x2:.1f},{w.y2:.1f}) "
+            f"reaches about {amb + w.dt_c:.1f} °C (ambient {amb:g} °C + ΔT ≈ {w.dt_c:.1f} °C) > {TEMP_CEILING_C:g} °C; "
+            f"{len(hot)} segment(s) above the ceiling.")
+
+
 def estimates(result, snap, nets: Optional[Sequence[str]] = None, target_dt_c: float = 10.0,
-              layer_order: Optional[Sequence[str]] = None, min_current_a: float = 1e-6) -> List[Estimate]:
+              layer_order: Optional[Sequence[str]] = None, min_current_a: float = 1e-6,
+              ambient_c: Optional[float] = None) -> List[Estimate]:
     """Per-segment estimates for the tracks of `nets` on the solved layers (largest ΔT first)."""
     nets = set(nets or result.nets)
     order = list(layer_order or snap.layer_names())
     ext = {order[0], order[-1]} if order else set()
     out: List[Estimate] = []
     bt = getattr(snap, "board_thickness_mm", None)
+    if ambient_c is None:
+        ambient_c = float(getattr(getattr(result, "settings", None), "temperature_c", DEFAULT_AMBIENT_C))
     for t in snap.tracks:
         if t.net not in nets or t.layer not in result.layers:
             continue
@@ -162,8 +196,12 @@ def estimates(result, snap, nets: Optional[Sequence[str]] = None, target_dt_c: f
         scale = imax / I
         L = math.hypot(t.x2 - t.x1, t.y2 - t.y1)
         flags = range_flags(dt, w_mil, th_mil, bt, L)
+        if internal:
+            flags.append("internal layer: Brooks & Adam no-plane baseline")
+        if ambient_c + dt > TEMP_CEILING_C:
+            flags.append(f"> {TEMP_CEILING_C:g} °C: ambient {ambient_c:g} °C + ΔT ≈ {dt:.3g} °C = {ambient_c + dt:.3g} °C")
         out.append(Estimate(t.layer, t.net, t.x1, t.y1, t.x2, t.y2, t.width, th_mm * 1e3, internal, I, dt, imax,
-                            scale, flags))
+                            scale, flags, float(ambient_c)))
     out.sort(key=lambda e: -e.dt_c)
     return out
 
@@ -178,11 +216,13 @@ def summary(ests: Sequence[Estimate], target_dt_c: float = 10.0) -> Dict:
     scale = min(e.scale_to_target for e in real)
     return {"worst": worst, "target_dt_c": target_dt_c, "scale": scale,
             "narrowest_width_mm": min(e.width_mm for e in real),
-            "any_flag": any(e.flags for e in real)}
+            "any_flag": any(e.flags for e in real),
+            "ceiling_warning": ceiling_warning(real),
+            "internal_baseline": NO_PLANE_NOTE}
 
 
 def text(ests: Sequence[Estimate], total_current_a: float, target_dt_c: float = 10.0, limit: int = 12) -> str:
-    L = ["IPC-2152 temperature-rise estimate", LABEL, "Fit: " + SOURCE + "."]
+    L = ["IPC-2152 temperature-rise estimate", LABEL, "Fit: " + SOURCE + ".", NO_PLANE_NOTE]
     s = summary(ests, target_dt_c)
     if not s:
         L.append("No trace segments carrying current on the solved net(s) (pours and pads are not covered by the "
@@ -193,14 +233,22 @@ def text(ests: Sequence[Estimate], total_current_a: float, target_dt_c: float = 
              f"({w.width_mil:.4g} mil), Cu {w.thickness_um:.3g} µm, carries {w.current_a:.4g} A -> ΔT ≈ {w.dt_c:.3g} °C")
     L.append(f"For ΔT = {target_dt_c:g} °C the whole path can carry about {total_current_a * s['scale']:.4g} A "
              f"(now {total_current_a:.4g} A; limited by the segment above).")
-    flags = sorted({f for e in ests for f in e.flags})
+    cw = ceiling_warning(ests)
+    if cw:
+        L.append(cw)
+    flags = sorted({f for e in ests for f in e.flags
+                    if not f.startswith("internal layer:") and not f.startswith("> ")})
     if flags:
         L.append("OUTSIDE FIT RANGE: " + "; ".join(flags))
-    L.append(f"{'layer':<8}{'type':<5}{'w mm':>7}{'I A':>8}{'ΔT °C':>8}{'Imax@ΔT A':>11}  segment (x1,y1 -> x2,y2)")
+    L.append(f"{'layer':<8}{'type':<5}{'w mm':>7}{'I A':>8}{'ΔT °C':>8}{'T °C':>8}{'Imax@ΔT A':>11}  segment (x1,y1 -> x2,y2)")
     for e in ests[:limit]:
+        marked = [f for f in e.flags if not f.startswith("internal layer:")]
         L.append(f"{e.layer:<8}{'int' if e.internal else 'ext':<5}{e.width_mm:>7.3g}{e.current_a:>8.3g}{e.dt_c:>8.3g}"
-                 f"{e.imax_a:>11.3g}  ({e.x1:.1f},{e.y1:.1f}) -> ({e.x2:.1f},{e.y2:.1f})" + ("  [!]" if e.flags else ""))
+                 f"{e.ambient_c + e.dt_c:>8.3g}"
+                 f"{e.imax_a:>11.3g}  ({e.x1:.1f},{e.y1:.1f}) -> ({e.x2:.1f},{e.y2:.1f})"
+                 + ("  [> 100 °C]" if e.over_ceiling else "") + ("  [!]" if marked and not e.over_ceiling else ""))
     if len(ests) > limit:
         L.append(f"… {len(ests) - limit} more segment(s)")
-    L.append("Not applied: board-thickness, plane, adjacent-trace and altitude modifiers.")
+    L.append("T = ambient + ΔT (ambient = solver copper temperature, default 25 °C). Not applied: board-thickness, "
+             "plane, adjacent-trace and altitude modifiers.")
     return "\n".join(L)

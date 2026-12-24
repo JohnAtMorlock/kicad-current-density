@@ -11,6 +11,7 @@ Model
 * Vias / plated holes are vertical resistors between the copper layers they
   span: R = L / (sigma * pi * (r_o^2 - r_i^2)), r_o = drill/2,
   r_i = r_o - plating, L = z distance between the layers' copper centres.
+  A filled via (v.filled) is a solid copper cylinder, r_i = 0.
   On each layer the barrel node is tied to the cells under the via pad.
 * Contacts inject (+I) or extract (-I) current.  'equipotential' contacts
   (default; a soldered lead or terminal) are a super-node tied strongly to the
@@ -95,6 +96,72 @@ class ViaResult:
     power: float            # barrel I^2R [W]
     ref: str = ""
     pad_diameter: float = 0.0   # the via's own pad diameter [mm] (from the board)
+    filled: bool = False        # copper-filled barrel (solid drill) instead of a plated barrel
+    barrel_area_mm2: float = 0.0  # copper cross-section of the barrel [mm^2]
+    j_barrel_amm2: float = 0.0  # barrel current density = current / barrel_area_mm2 [A/mm^2]
+    dt_c: float = 0.0           # estimated barrel temperature rise above ambient [deg C] (see via_delta_t_c)
+
+
+# ----------------------------------------------------------------------
+# Via barrel current density and temperature-rise estimate
+VIA_J_WARN_A_MM2 = 100.0     # barrel |J| above this: WARNING
+VIA_J_DANGER_A_MM2 = 200.0   # barrel |J| above this: DANGER
+VIA_DT_REF_THICKNESS_MM = 0.035   # 1 oz copper, the reference sheet of the equivalent-trace estimate
+TEMP_CEILING_C = 100.0       # ambient + estimated rise above this is flagged
+
+
+def via_barrel_area_mm2(drill_mm: float, plating_um: float, filled: bool = False) -> float:
+    """Copper cross-section of a via barrel [mm^2].
+
+    Plated barrel: the annulus pi * (r_o^2 - r_i^2) with r_o = drill/2 and r_i = r_o - plating, i.e. the same
+    area the solver uses for the barrel resistance (equal to pi * plating * (drill - plating)).
+    Filled (solid copper) barrel: the full drill disc pi/4 * drill^2.
+    """
+    r_o = max(float(drill_mm), 0.0) / 2.0
+    if filled:
+        return math.pi * r_o * r_o
+    r_i = max(r_o - float(plating_um) * 1e-3, 0.0)
+    return math.pi * (r_o * r_o - r_i * r_i)
+
+
+def via_delta_t_c(current_a: float, area_mm2: float) -> float:
+    """Estimated via-barrel temperature rise above ambient [deg C] (chart estimate, not a thermal simulation).
+
+    The plugin has no dedicated via thermal model, so the barrel is mapped onto the plugin's existing
+    Brooks & Adam curve fit to the IPC-2152 charts (external-trace coefficients, K = 215.3, a = 2.0,
+    b = -1.15, c = -1.0; see ipc2152.py).  The barrel is replaced by an equivalent 1 oz (35 um) external
+    trace with the same copper cross-section: width_eq = area_mm2 / 0.035 mm.  A via is short and tied to
+    copper on its layers, which spreads heat, so this isolated-trace estimate is generally conservative.
+    """
+    from . import ipc2152
+    if area_mm2 <= 0 or current_a == 0:
+        return 0.0
+    w_mil = (area_mm2 / VIA_DT_REF_THICKNESS_MM) / ipc2152.MIL_MM
+    t_mil = VIA_DT_REF_THICKNESS_MM / ipc2152.MIL_MM
+    return float(ipc2152.delta_t(abs(current_a), w_mil, t_mil, internal=False))
+
+
+def via_warnings(vias: Sequence["ViaResult"], ambient_c: float = 25.0) -> List[str]:
+    """Barrel current-density warnings (> 100 A/mm^2 WARNING, > 200 A/mm^2 DANGER) and the > 100 deg C ceiling."""
+    out: List[str] = []
+    worst = max(vias, key=lambda v: v.j_barrel_amm2, default=None)
+    if worst is not None and worst.j_barrel_amm2 > VIA_J_WARN_A_MM2:
+        n_d = sum(1 for v in vias if v.j_barrel_amm2 > VIA_J_DANGER_A_MM2)
+        n_w = sum(1 for v in vias if v.j_barrel_amm2 > VIA_J_WARN_A_MM2)
+        lvl = "DANGER" if n_d else "WARNING"
+        lim = VIA_J_DANGER_A_MM2 if n_d else VIA_J_WARN_A_MM2
+        out.append(f"{lvl}: Via barrel current density {worst.j_barrel_amm2:.1f} A/mm² at "
+                   f"({worst.x:.2f}, {worst.y:.2f}) mm{' ' + worst.ref if worst.ref else ''} > {lim:.0f} A/mm²; "
+                   f"{n_w} via(s)/barrel(s) above {VIA_J_WARN_A_MM2:.0f} A/mm², {n_d} above {VIA_J_DANGER_A_MM2:.0f} A/mm². "
+                   f"Consider more vias in parallel, a larger drill or filled vias.")
+    hot = [v for v in vias if ambient_c + v.dt_c > TEMP_CEILING_C]
+    if hot:
+        w = max(hot, key=lambda v: v.dt_c)
+        out.append(f"WARNING: Temperature ceiling exceeded: estimated via barrel temperature "
+                   f"{ambient_c + w.dt_c:.1f} °C (ambient {ambient_c:g} °C + ΔT ≈ {w.dt_c:.1f} °C) at "
+                   f"({w.x:.2f}, {w.y:.2f}) mm > {TEMP_CEILING_C:g} °C; {len(hot)} via(s)/barrel(s) above the ceiling "
+                   f"(equivalent 1 oz external-trace IPC-2152 estimate).")
+    return out
 
 
 @dataclass
@@ -533,8 +600,12 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
             I = G * (V[na] - V[nb])
             Imax = max(Imax, abs(I)); Pv += G * (V[na] - V[nb]) ** 2; Rt += 1.0 / G
         P_vias += Pv
-        vres.append(ViaResult(v.x, v.y, v.net, v.kind, v.drill, [l for l, _ in nodes], float(Imax), float(Rt), float(Pv), v.ref, v.diameter))
+        area = via_barrel_area_mm2(v.drill, st.plating_um, bool(v.filled))
+        jb = float(Imax) / area if area > 0 else 0.0
+        vres.append(ViaResult(v.x, v.y, v.net, v.kind, v.drill, [l for l, _ in nodes], float(Imax), float(Rt), float(Pv),
+                              v.ref, v.diameter, bool(v.filled), float(area), float(jb), via_delta_t_c(float(Imax), area)))
     vres.sort(key=lambda r: -r.current)
+    warnings.extend(via_warnings(vres, st.temperature_c))
 
     # ---- contacts
     cres = []

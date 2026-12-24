@@ -382,7 +382,11 @@ def report_dict(result, contacts=(), board_name="") -> dict:
         "contacts": [{"name": c.name, "current_a": c.current, "voltage_mv": c.voltage * 1e3, "layers": c.layers,
                       "cells": c.n_cells} for c in result.contacts],
         "vias": [{"x": v.x, "y": v.y, "kind": v.kind, "ref": v.ref, "drill_mm": v.drill, "pad_diameter_mm": v.pad_diameter, "layers": v.layers,
-                  "current_a": v.current, "r_barrel_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3}
+                  "current_a": v.current, "r_barrel_mohm": v.resistance * 1e3, "power_mw": v.power * 1e3,
+                  "filled": bool(getattr(v, "filled", False)),
+                  "barrel_area_mm2": float(getattr(v, "barrel_area_mm2", 0.0)),
+                  "j_barrel_amm2": float(getattr(v, "j_barrel_amm2", 0.0)),
+                  "dt_c": float(getattr(v, "dt_c", 0.0))}
                  for v in result.vias if v.current > 1e-6][:200],
         "hotspots": result.hotspots,
         "power_table": power_table_json(result),
@@ -442,7 +446,11 @@ def write_report(result, path_base, contacts=(), board_name=""):
     L.append("Top via currents:")
     for v in d["vias"][:15]:
         L.append(f"  ({v['x']:7.2f},{v['y']:7.2f}) {v['kind']:<7} {v['ref']:<8} pad {v['pad_diameter_mm']:.2f} / drill {v['drill_mm']:.2f} mm {v['layers'][0]}-{v['layers'][-1]}  "
-                 f"I = {v['current_a']:.3g} A  R = {v['r_barrel_mohm']:.3g} mΩ  P = {v['power_mw']:.3g} mW")
+                 f"I = {v['current_a']:.3g} A  R = {v['r_barrel_mohm']:.3g} mΩ  P = {v['power_mw']:.3g} mW  "
+                 f"{'filled' if v['filled'] else 'plated'}  A = {v['barrel_area_mm2']:.3g} mm²  "
+                 f"J = {v['j_barrel_amm2']:.3g} A/mm²  ΔT ≈ {v['dt_c']:.3g} °C")
+    if d["vias"]:
+        L.append("  " + power.VIA_BARREL_NOTE)
     L.append("")
     L.append("Hotspots (|J|):")
     for hsp in result.hotspots:
@@ -460,6 +468,21 @@ def write_report(result, path_base, contacts=(), board_name=""):
     with open(path_base + ".txt", "w", encoding="utf-8") as f:
         f.write("\n".join(L) + "\n")
     return "\n".join(L)
+
+
+def write_via_csv(result, path):
+    """Per via / plated barrel CSV: current, resistance, power, filled flag, barrel area [mm²], barrel current
+    density [A/mm²] and estimated barrel temperature rise [°C] (largest barrel current first)."""
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["x_mm", "y_mm", "kind", "ref", "net", "drill_mm", "pad_diameter_mm", "layers", "filled",
+                    "current_A", "R_barrel_mohm", "P_mW", "barrel_area_mm2", "J_barrel_A_per_mm2", "dT_barrel_C"])
+        for v in result.vias:
+            w.writerow([f"{v.x:.4f}", f"{v.y:.4f}", v.kind, v.ref, v.net, f"{v.drill:.4g}",
+                        f"{v.pad_diameter:.4g}", "-".join(v.layers), "yes" if getattr(v, "filled", False) else "no",
+                        f"{v.current:.6g}", f"{v.resistance * 1e3:.6g}", f"{v.power * 1e3:.6g}",
+                        f"{getattr(v, 'barrel_area_mm2', 0.0):.6g}", f"{getattr(v, 'j_barrel_amm2', 0.0):.6g}",
+                        f"{getattr(v, 'dt_c', 0.0):.6g}"])
 
 
 def write_probe_report(result, probes, path):

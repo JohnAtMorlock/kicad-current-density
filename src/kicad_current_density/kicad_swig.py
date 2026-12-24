@@ -69,6 +69,42 @@ def board_layers(board, default_um: float = physics.DEFAULT_COPPER_UM) -> Tuple[
     return layers, bt
 
 
+def _board_fill_default(board) -> bool:
+    """Board Setup > Board Stackup > Via Protection default 'filling' (design settings m_FillVias)."""
+    try:
+        return bool(board.GetDesignSettings().m_FillVias)
+    except Exception:
+        return False
+
+
+def via_filled(item, board=None) -> bool:
+    """True when KiCad marks the via (or plated pad hole) barrel as filled.
+
+    KiCad 10 stores per-via via-protection features.  PCB_VIA.GetFillingMode() is FILLING_MODE_FILLED (1),
+    FILLING_MODE_NOT_FILLED (2) or FILLING_MODE_FROM_BOARD (0, follow the board default).  The resolved flag
+    GetPrimaryDrillFilledFlag() is False for FROM_BOARD even when the board default is 'filled', so FROM_BOARD is
+    resolved here from the board default.  Tenting, plugging, covering and capping do not fill the barrel and are
+    ignored.  KiCad 9 and older have no filling API: vias are reported unfilled (False).
+    """
+    try:
+        get_mode = getattr(item, "GetFillingMode", None)
+        if get_mode is not None:
+            mode = int(get_mode())
+            filled_mode = int(getattr(pcbnew, "FILLING_MODE_FILLED", 1))
+            from_board = int(getattr(pcbnew, "FILLING_MODE_FROM_BOARD", 0))
+            if mode == filled_mode:
+                return True
+            if mode == from_board:
+                return _board_fill_default(board) if board is not None else False
+            return False
+        flag = getattr(item, "GetPrimaryDrillFilledFlag", None)
+        if flag is not None:
+            return bool(flag())
+    except Exception:
+        return False
+    return False
+
+
 def snapshot(board, nets: Optional[Sequence[str]] = None, include_pads: bool = True) -> BoardSnapshot:
     """Extract copper of `nets` (all nets if None) as built: tracks, arcs, zone fills, pads, vias."""
     keep = set(nets) if nets else None
@@ -103,7 +139,7 @@ def snapshot(board, nets: Optional[Sequence[str]] = None, include_pads: bool = T
             except TypeError:
                 dia = t.GetWidth() * NM
             x, y = _pt(t.GetPosition())
-            snap.vias.append(Via(x, y, t.GetDrillValue() * NM, dia, span, net, kind))
+            snap.vias.append(Via(x, y, t.GetDrillValue() * NM, dia, span, net, kind, filled=via_filled(t, board)))
             for k in range(a, b + 1):
                 lid = order[k]
                 if t.FlashLayer(lid):
@@ -163,7 +199,8 @@ def snapshot(board, nets: Optional[Sequence[str]] = None, include_pads: bool = T
                 drill = min(ds.x, ds.y) * NM
                 if drill > 0 and len(pl) >= 2:
                     pl_sorted = sorted(pl, key=lambda n: [nm for _, nm in cu].index(n))
-                    snap.vias.append(Via(x, y, drill, drill, pl_sorted, net, "pth", f"{ref}.{pad.GetNumber()}"))
+                    snap.vias.append(Via(x, y, drill, drill, pl_sorted, net, "pth", f"{ref}.{pad.GetNumber()}",
+                                        filled=via_filled(pad, board)))
             if include_pads:
                 snap.pads.append(Pad(ref, str(pad.GetNumber()), net, x, y, pl, polys, drill))
 

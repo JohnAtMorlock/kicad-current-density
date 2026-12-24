@@ -128,9 +128,13 @@ def build_html(result, snap, contacts: Sequence = (), probes: Sequence = (), boa
              f"{pt['iv_w'] * 1e3:.4g} mW (difference {pt['rel_err'] * 100:.2g} %).</div>")
     vr = power.via_rows(result, 15)
     if vr:
-        P.append(_table(["x, y mm", "Kind", "Ref", "Layers", "I A", "R mΩ", "P mW"],
+        P.append(_table(["x, y mm", "Kind", "Ref", "Layers", "I A", "R mΩ", "P mW", "Fill", "Barrel area mm²",
+                         "Barrel J A/mm²", "Barrel ΔT °C"],
                         [[f"{v['x']:.2f}, {v['y']:.2f}", v["kind"], v["ref"], v["layers"], f"{v['current_a']:.3g}",
-                          f"{v['r_mohm']:.3g}", f"{v['power_mw']:.3g}"] for v in vr], (0, 1, 2, 3)))
+                          f"{v['r_mohm']:.3g}", f"{v['power_mw']:.3g}", "filled" if v["filled"] else "plated",
+                          f"{v['barrel_area_mm2']:.3g}", f"{v['j_barrel_amm2']:.3g}", f"{v['dt_c']:.3g}"]
+                         for v in vr], (0, 1, 2, 3, 7)))
+        P.append(f"<div class='note'>{_e(power.VIA_BARREL_NOTE)}.</div>")
 
     P.append("<h2>Temperature rise – IPC-2152 chart estimate</h2>")
     ests = ipc2152.estimates(result, snap, result.nets, target_dt_c)
@@ -139,21 +143,28 @@ def build_html(result, snap, contacts: Sequence = (), probes: Sequence = (), boa
              f"width {ipc2152.RANGE_WIDTH_MIL[0]:g}–{ipc2152.RANGE_WIDTH_MIL[1]:g} mil, copper "
              f"{ipc2152.RANGE_THICKNESS_MIL[0]:g}–{ipc2152.RANGE_THICKNESS_MIL[1]:g} mil, board "
              f"{ipc2152.RANGE_BOARD_MM[0]:g}–{ipc2152.RANGE_BOARD_MM[1]:g} mm. External vs internal chosen by layer. "
-             "No board-thickness, plane, adjacent-trace or altitude modifier is applied.</div>")
+             "No board-thickness, plane, adjacent-trace or altitude modifier is applied.<br>"
+             f"{_e(ipc2152.NO_PLANE_NOTE)}</div>")
     s = ipc2152.summary(ests, target_dt_c)
+    cw = ipc2152.ceiling_warning(ests)
+    if cw:
+        P.append(f"<div class='danger'>{_e(cw)}</div>")
     if s:
         w = s["worst"]
         P.append(f"<p>Worst segment: <b>{_e(w.layer)}</b> ({'internal' if w.internal else 'external'}), width "
                  f"{w.width_mm:.3g} mm ({w.width_mil:.4g} mil), carrying {w.current_a:.4g} A → "
                  f"<b>ΔT ≈ {w.dt_c:.3g} °C</b>. For ΔT = {target_dt_c:g} °C this path could carry about "
                  f"<b>{t['current_a'] * s['scale']:.4g} A</b> in total.</p>")
-        fl = sorted({f for e in ests for f in e.flags})
+        fl = sorted({f for e in ests for f in e.flags
+                     if not f.startswith("internal layer:") and not f.startswith("> ")})
         if fl:
             P.append("<div class='warn'>Outside the fit range: " + _e("; ".join(fl)) + "</div>")
-        P.append(_table(["Layer", "Type", "Width mm", "I A", "ΔT °C", f"I at ΔT={target_dt_c:g} °C, A", "Segment", "Flag"],
-                        [[e.layer, "int" if e.internal else "ext", f"{e.width_mm:.3g}", f"{e.current_a:.3g}",
-                          f"{e.dt_c:.3g}", f"{e.imax_a:.3g}", f"({e.x1:.1f},{e.y1:.1f})→({e.x2:.1f},{e.y2:.1f})",
-                          "; ".join(e.flags)] for e in ests[:20]], (0, 1, 6, 7)))
+        P.append(_table(["Layer", "Type", "Width mm", "I A", "ΔT °C", "T = ambient + ΔT, °C",
+                         f"I at ΔT={target_dt_c:g} °C, A", "Segment", "Flag"],
+                        [[e.layer, "int (no-plane baseline)" if e.internal else "ext", f"{e.width_mm:.3g}",
+                          f"{e.current_a:.3g}", f"{e.dt_c:.3g}", f"{e.ambient_c + e.dt_c:.3g}", f"{e.imax_a:.3g}",
+                          f"({e.x1:.1f},{e.y1:.1f})→({e.x2:.1f},{e.y2:.1f})",
+                          "; ".join(e.flags)] for e in ests[:20]], (0, 1, 7, 8)))
     else:
         P.append("<p>No trace segments carry current on these net(s) (copper pours and pads are not covered by the "
                  "chart; use |J| and ΔV).</p>")

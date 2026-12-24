@@ -76,7 +76,12 @@ def track(b, pts, w, layer, nn):
 def via(b, x, y, nn, drill=0.3, dia=0.6, top=pcbnew.F_Cu, bot=pcbnew.B_Cu, blind=False):
     v = pcbnew.PCB_VIA(b); v.SetPosition(V(x, y)); v.SetDrill(MM(drill)); v.SetFrontWidth(MM(dia))
     if blind:
-        v.SetViaType(pcbnew.VIATYPE_BLIND_BURIED)
+        # KiCad 9: VIATYPE_BLIND_BURIED; KiCad 10 split it into VIATYPE_BLIND / VIATYPE_BURIED
+        vt = getattr(pcbnew, "VIATYPE_BLIND_BURIED", None)
+        if vt is None:
+            outer = (pcbnew.F_Cu, pcbnew.B_Cu)
+            vt = pcbnew.VIATYPE_BLIND if top in outer or bot in outer else pcbnew.VIATYPE_BURIED
+        v.SetViaType(vt)
     v.SetLayerPair(top, bot); v.SetNet(net(b, nn)); b.Add(v)
     return v
 
