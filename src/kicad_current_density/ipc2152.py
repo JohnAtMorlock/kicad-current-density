@@ -187,6 +187,8 @@ def estimates(result, snap, nets: Optional[Sequence[str]] = None, target_dt_c: f
         if I < min_current_a:
             continue
         th_mm = result.thickness_mm.get(t.layer, 0.035)
+        if t.width <= 0.0 or th_mm <= 0.0:
+            continue
         th_mil = th_mm / MIL_MM
         w_mil = t.width / MIL_MM
         internal = t.layer not in ext

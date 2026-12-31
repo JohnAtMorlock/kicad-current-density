@@ -172,7 +172,10 @@ def draw_map(ax, result, layer, q="j", log=False, palette=PALETTES[0], theme="da
     norm = LogNorm(vmin=max(lo, 1e-12), vmax=max(hi, lo * 1.0001 + 1e-12)) if log else Normalize(vmin=lo, vmax=hi)
     a2 = np.where(arr > 0, arr, np.nan) if log else arr
     cm = colormap(palette, theme)
-    cm.set_bad(alpha=0.0)
+    if hasattr(cm, "with_extremes"):
+        cm = cm.with_extremes(bad=(0.0, 0.0, 0.0, 0.0))
+    else:
+        cm.set_bad(alpha=0.0)
     im = ax.imshow(a2, extent=g.extent, cmap=cm, norm=norm, interpolation=interpolation, zorder=2)
     if arrows and q in ("j", "k"):
         step = max(1, int(max(g.nx, g.ny) / 45))

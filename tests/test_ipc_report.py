@@ -108,3 +108,38 @@ def test_undo_key_routing():
     assert keys.undo_target("z", True, True, "other") == "redo"
     assert keys.undo_target("y", True, False, "button") == "redo"
     assert keys.undo_target("z", False, False, "other") == ""
+
+
+def test_ipc2152_skips_zero_width_track_and_via_solid_fallback():
+    """Regression: zero-width tracks do not raise ZeroDivisionError; drill <= 2*plating gives solid disc."""
+    import math
+    from types import SimpleNamespace
+    import numpy as np
+    from kicad_current_density import ipc2152
+    from kicad_current_density.geometry import Track
+    from kicad_current_density.raster import Grid
+    from kicad_current_density.solver import via_barrel_area_mm2
+
+    # drill=0.04 mm, plating=25 um -> 2*plating >= drill -> solid copper disc
+    assert math.isclose(via_barrel_area_mm2(0.04, 25.0, filled=False), math.pi * 0.02 ** 2, rel_tol=1e-9)
+
+    grid = Grid(0.0, 0.0, 10, 10, 0.5)
+    res = SimpleNamespace(
+        grid=grid,
+        layers=["F.Cu"],
+        nets=["PWR"],
+        thickness_mm={"F.Cu": 0.035},
+        k_amm={"F.Cu": np.full((10, 10), 2.0)},
+        settings=SimpleNamespace(temperature_c=25.0),
+    )
+    snap = SimpleNamespace(
+        tracks=[
+            Track("F.Cu", "PWR", 0.5, 2.5, 4.5, 2.5, 0.0),   # malformed zero-width track
+            Track("F.Cu", "PWR", 0.5, 2.5, 4.5, 2.5, 1.0),   # valid 1 mm track
+        ],
+        layer_names=lambda: ["F.Cu", "B.Cu"],
+        board_thickness_mm=1.6,
+    )
+    ests = ipc2152.estimates(res, snap, nets=["PWR"])
+    assert len(ests) == 1
+    assert ests[0].width_mm == 1.0
