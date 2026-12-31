@@ -1,6 +1,7 @@
 """Helpers to build contacts from pad labels, footprints or coordinates."""
 from __future__ import annotations
 
+import math
 import re
 from typing import Dict, List, Optional
 
@@ -21,7 +22,12 @@ def from_footprint(snap: BoardSnapshot, ref: str, net: str, current: float, name
     """All pads of footprint `ref` on `net`, tied together (one equipotential terminal)."""
     pads = [p for p in snap.pads if p.ref == ref and p.net == net]
     if not pads:
-        raise KeyError(f"footprint {ref} has no pads on net {net}")
+        if net is None:
+            raise KeyError(f"no net selected for contact {ref}: give --net NAME")
+        refs = sorted({p.ref for p in snap.pads})
+        if ref not in refs:
+            raise KeyError(f"unknown contact {ref}: no footprint {ref} with pads on the selected net(s)")
+        raise KeyError(f"unknown net or contact: footprint {ref} has no pads on net {net}")
     polys: Dict[str, list] = {}
     for p in pads:
         for ln, pl in p.polys.items():
@@ -45,7 +51,13 @@ def parse_spec(snap: BoardSnapshot, spec: str, net: str) -> Contact:
     m = _SPEC.match(spec.strip())
     if not m:
         raise ValueError(f"bad contact spec '{spec}'")
-    what, cur = m.group("what"), float(m.group("cur"))
+    what = m.group("what")
+    try:
+        cur = float(m.group("cur"))
+    except ValueError:
+        raise ValueError(f"bad contact spec '{spec}': current is not a number") from None
+    if not math.isfinite(cur):
+        raise ValueError(f"bad contact spec '{spec}': current must be a finite number")
     if what.startswith("@"):
         from . import padpick
         parts = what[1:].split(",")

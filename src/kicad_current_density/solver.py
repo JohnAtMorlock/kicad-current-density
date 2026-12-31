@@ -228,11 +228,16 @@ def plating_source(st: Settings) -> str:
 
 def _layer_thickness_mm(board: BoardSnapshot, name: str, st: Settings) -> float:
     if name in st.thickness_override_um:
-        return st.thickness_override_um[name] * 1e-3
-    lay = board.layer(name)
-    if st.use_stackup_thickness and lay.from_stackup and lay.thickness_mm > 0:
-        return lay.thickness_mm
-    return st.default_copper_um * 1e-3
+        t = st.thickness_override_um[name] * 1e-3
+    else:
+        lay = board.layer(name)
+        if st.use_stackup_thickness and lay.from_stackup and lay.thickness_mm > 0:
+            t = lay.thickness_mm
+        else:
+            t = st.default_copper_um * 1e-3
+    if not math.isfinite(t) or t <= 0:
+        raise SolveError(f"copper thickness of {name} must be a finite number > 0, got {t * 1e3:g} um")
+    return t
 
 
 def rasterize(board: BoardSnapshot, nets: Sequence[str], st: Settings, grid: Optional[Grid] = None,
@@ -276,6 +281,36 @@ def contact_coverage(c: Contact, grid: Grid, layer: str, ss: int) -> np.ndarray:
     return sm.coverage()
 
 
+SOLVERS = ("auto", "direct", "amg", "cg")
+
+
+def _validate_settings(st: Settings) -> None:
+    """Reject non-physical or non-finite solver settings with a SolveError (clean user-facing message)."""
+    def finite(x):
+        try:
+            return math.isfinite(float(x))
+        except (TypeError, ValueError):
+            return False
+    if not finite(st.cell_mm) or st.cell_mm <= 0:
+        raise SolveError(f"cell size must be a finite number > 0 mm, got {st.cell_mm}")
+    if not finite(st.default_copper_um) or st.default_copper_um <= 0:
+        raise SolveError(f"copper thickness must be a finite number > 0 um, got {st.default_copper_um}")
+    for ln, t in (st.thickness_override_um or {}).items():
+        if not finite(t) or t <= 0:
+            raise SolveError(f"copper thickness override for {ln} must be a finite number > 0 um, got {t}")
+    if not finite(st.plating_um) or st.plating_um < 0:
+        raise SolveError(f"via plating thickness must be a finite number >= 0 um, got {st.plating_um}")
+    if st.solver not in SOLVERS:
+        raise SolveError(f"unknown solver {st.solver!r}; choose one of {', '.join(SOLVERS)}")
+
+
+def _narrowest_track_width_mm(board: BoardSnapshot, nets: Sequence[str]):
+    """Smallest positive track/arc width on the selected nets, or None when the nets have no tracks."""
+    keep = set(nets)
+    widths = [t.width for t in board.tracks if t.net in keep and t.width > 0 and math.isfinite(t.width)]
+    return min(widths) if widths else None
+
+
 def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact], st: Optional[Settings] = None,
           progress=None, cancel=None) -> Result:
     st = st or Settings()
@@ -293,10 +328,14 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
         if cancel is not None and cancel():
             raise SolveCancelled(f"Solve cancelled ({msg})")
 
+    _validate_settings(st)
     if not nets:
         raise SolveError("select at least one net")
     if not contacts:
         raise SolveError("place at least one source and one sink")
+    for c in contacts:
+        if not math.isfinite(c.current):
+            raise SolveError(f"contact {c.name}: current must be a finite number, got {c.current}")
     src = [c for c in contacts if c.current > 0]
     snk = [c for c in contacts if c.current < 0]
     if not src or not snk:
@@ -707,6 +746,12 @@ def solve(board: BoardSnapshot, nets: Sequence[str], contacts: Sequence[Contact]
     if cu_area > 0 and P_total / cu_area > 0.01:
         warnings.append(f"power density {P_total / cu_area * 100:.2f} W/cm^2 averaged over the solved copper is high; "
                         f"check temperature rise (IPC-2152)")
+    narrow = _narrowest_track_width_mm(board, nets)
+    if narrow is not None and h > narrow * (1 + 1e-9):
+        warnings.append(
+            f"WARNING: grid cell {h:g} mm is coarser than the narrowest track on the solved net(s) "
+            f"({narrow:g} mm). Thin copper can be widened or dropped by the raster, so resistance and |J| "
+            f"may be wrong (often resistance too low). Use --cell {narrow / 2:g} mm or smaller.")
     return Result(grid=grid, layers=layers, thickness_mm=thick, coverage=cov, voltage=volt, k_amm=kmap, j_amm2=jmap,
                   jx=jxm, jy=jym, p_wmm2=pmap, contacts=cres, vias=vres, totals=totals, hotspots=hotspots,
                   warnings=warnings, info=info, settings=st, nets=list(nets),

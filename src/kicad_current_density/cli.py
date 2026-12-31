@@ -25,6 +25,30 @@ def _settings(a):
     return st
 
 
+def _check_options(a):
+    """Return an error string for invalid numeric / choice options, or None. Checked before the board is loaded."""
+    import math
+    from .solver import SOLVERS
+    from . import report
+    if not math.isfinite(a.cell) or a.cell <= 0:
+        return f"--cell must be a finite number > 0 mm, got {a.cell}"
+    if not math.isfinite(a.copper_um) or a.copper_um <= 0:
+        return f"--copper-um must be a finite number > 0, got {a.copper_um}"
+    if not math.isfinite(a.plating) or a.plating < 0:
+        return f"--plating must be a finite number >= 0 um, got {a.plating}"
+    if not math.isfinite(a.temp):
+        return f"--temp must be a finite temperature, got {a.temp}"
+    if not math.isfinite(a.j_avg_disc) or a.j_avg_disc <= 0:
+        return f"--j-avg-disc must be a finite number > 0 mm, got {a.j_avg_disc}"
+    if a.solver not in SOLVERS:
+        return f"unknown --solver {a.solver!r}; choose one of {', '.join(SOLVERS)}"
+    qs = [q.strip() for q in a.quantities.split(",")]
+    bad = [q for q in qs if q not in report.QUANTITIES]
+    if bad or not any(qs):
+        return f"unknown --quantities {', '.join(repr(q) for q in bad) or repr(a.quantities)}; choose from {', '.join(report.QUANTITIES)}"
+    return None
+
+
 def main(argv=None):
     from . import report
     p = argparse.ArgumentParser(prog="kicad_current_density", description=f"KiCad Current Density {__version__}")
@@ -53,8 +77,17 @@ def main(argv=None):
         s.add_argument("--arrows", action="store_true")
         s.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
+    if a.cmd in ("solve", "view"):
+        err = _check_options(a)
+        if err:
+            print("ERROR:", err, file=sys.stderr)
+            return 2
     from .loader import load
-    snap, board = load(a.board, a.net or None, a.refill)
+    try:
+        snap, board = load(a.board, a.net or None, a.refill)
+    except Exception as e:  # missing file, unreadable or malformed board
+        print("ERROR:", e, file=sys.stderr)
+        return 2
     if a.cmd == "snapshot":
         out = a.out or os.path.splitext(os.path.basename(a.board))[0] + ".snapshot.json"
         snap.save(out); print(out); return 0
@@ -71,7 +104,18 @@ def main(argv=None):
         return 0
     from .contacts import parse_spec
     net = a.net[0] if a.net else None
-    contacts = [parse_spec(snap, c, net) for c in a.contact]
+    contacts = []
+    for c in a.contact:
+        try:
+            contacts.append(parse_spec(snap, c, net))
+        except (KeyError, ValueError, IndexError) as e:
+            msg = e.args[0] if e.args else str(e)
+            if net is not None and net not in {pd.net for pd in snap.pads} and net not in set(snap.net_stats()):
+                msg = f"unknown net {net!r}"
+            elif not snap.pads and a.contact:
+                msg = f"{msg} (the board has no pads on the selected net(s); is it empty?)"
+            print("ERROR:", msg, file=sys.stderr)
+            return 2
     if a.cmd == "view":
         from .viewer import run_viewer
         run_viewer(snap, contacts=contacts, nets=a.net, settings=_settings(a), board=board)
@@ -82,6 +126,8 @@ def main(argv=None):
         res = solve(snap, a.net, contacts, _settings(a), progress=lambda m: print("..", m, file=sys.stderr))
     except SolveError as e:
         print("ERROR:", e, file=sys.stderr); return 2
+    except (ValueError, KeyError, OverflowError) as e:
+        print("ERROR:", e.args[0] if e.args else e, file=sys.stderr); return 2
     base = os.path.splitext(os.path.basename(a.board))[0]
     out = a.out or "."
     os.makedirs(out, exist_ok=True)
